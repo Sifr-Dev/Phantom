@@ -4,6 +4,8 @@
 const std = @import("std");
 const types = @import("core/types.zig");
 const wayland = @import("os/linux/wayland/client.zig");
+const device = @import("gpu/vulkan/device.zig");
+const frame = @import("gpu/vulkan/frame.zig");
 
 pub const Error = types.Error;
 
@@ -137,12 +139,13 @@ pub const Application = struct {
         cursor.writeU32(ids.surface.?);
         try conn.send(ids.wm_base.?, 2, cursor.slice());
 
-        // Create toplevel
+        // Create toplevel: xdg_surface.get_toplevel (opcode 1 on xdg_surface,
+        // NOT on wm_base — wm_base opcode 1 is create_positioner).
         ids.toplevel = ids.new();
         cursor = wayland.Cursor{};
         cursor.writeU32(ids.toplevel.?);
         cursor.writeU32(ids.xdg_surface.?);
-        try conn.send(ids.wm_base.?, 1, cursor.slice());
+        try conn.send(ids.xdg_surface.?, 1, cursor.slice());
 
         // Set title and app id
         var title_cursor = wayland.Cursor{};
@@ -170,156 +173,3 @@ pub const Application = struct {
             }
         }
         std.debug.print("sifr: xdg toplevel configured (serial {d})\n", .{serial});
-
-        // Create wl_shm diagnostic buffer
-        const width: u32 = 640;
-        const height: u32 = 400;
-        var shm_buf = try wayland.ShmBuffer.allocate(width, height);
-        defer shm_buf.deinit();
-
-        // Create shm pool and buffer
-        ids.shm_pool = ids.new();
-        cursor = wayland.Cursor{};
-        cursor.writeU32(ids.shm_pool.?);
-        cursor.writeI32(@intCast(shm_buf.pixels.len));
-        try conn.sendFd(ids.shm.?, 0, cursor.slice(), shm_buf.fd);
-
-        ids.buffer = ids.new();
-        cursor = wayland.Cursor{};
-        cursor.writeU32(ids.buffer.?);
-        cursor.writeI32(0);
-        cursor.writeI32(width);
-        cursor.writeI32(height);
-        cursor.writeI32(@intCast(shm_buf.stride));
-        cursor.writeU32(0); // ARGB8888
-        try conn.send(ids.shm_pool.?, 0, cursor.slice());
-
-        // Get keyboard and pointer
-        ids.keyboard = ids.new();
-        cursor = wayland.Cursor{};
-        cursor.writeU32(ids.keyboard.?);
-        try conn.send(seat, 1, cursor.slice()); // get_keyboard
-        ids.pointer = ids.new();
-        cursor = wayland.Cursor{};
-        cursor.writeU32(ids.pointer.?);
-        try conn.send(seat, 0, cursor.slice()); // get_pointer
-
-        // Frame loop
-        var frame_index: u32 = 0;
-        var quit_requested: bool = false;
-        const frame_count: u32 = 24;
-
-        while (frame_index < frame_count and !quit_requested) : (frame_index += 1) {
-            // Clear to void color
-            var pixels: [640 * 400]u32 = undefined;
-            for (&pixels) |*p| p.* = 0xFF04060B;
-
-            // Draw a simple brass center dot
-            const cy = @as(usize, @intCast(height)) / 2;
-            const cx = @as(usize, @intCast(width)) / 2;
-            const r: usize = 12;
-            var py = if (cy >= r) cy - r else 0;
-            const py_end = if (cy + r < height) cy + r + 1 else height;
-            while (py < py_end) : (py += 1) {
-                var px = if (cx >= r) cx - r else 0;
-                const px_end = if (cx + r < width) cx + r + 1 else width;
-                while (px < px_end) : (px += 1) {
-                    const dx = if (px >= cx) px - cx else cx - px;
-                    const dy = if (py >= cy) py - cy else cy - py;
-                    if (dx * dx + dy * dy <= r * r) {
-                        pixels[py * width + px] = 0xFFEAB444;
-                    }
-                }
-            }
-
-            // Copy to shm buffer (pixels already in ARGB8888 little-endian layout)
-            var shm_u32: []u32 = @ptrCast(@alignCast(shm_buf.pixels));
-            for (0..width * height) |i| {
-                shm_u32[i] = pixels[i];
-            }
-
-            // Attach, damage, commit
-            cursor = wayland.Cursor{};
-            cursor.writeU32(ids.buffer.?);
-            cursor.writeI32(0);
-            cursor.writeI32(0);
-            try conn.send(ids.surface.?, 1, cursor.slice());
-            cursor = wayland.Cursor{};
-            cursor.writeI32(0);
-            cursor.writeI32(0);
-            cursor.writeI32(width);
-            cursor.writeI32(height);
-            try conn.send(ids.surface.?, 2, cursor.slice());
-            try conn.send(ids.surface.?, 6, &.{});
-
-            // Request frame callback
-            ids.frame_callback = ids.new();
-            cursor = wayland.Cursor{};
-            cursor.writeU32(ids.frame_callback.?);
-            try conn.send(ids.surface.?, 3, cursor.slice());
-            try conn.send(ids.surface.?, 6, &.{});
-
-            // Wait for frame done
-            var frame_done: bool = false;
-            while (!frame_done) {
-                var event = wayland.Event{};
-                try conn.recv(&event);
-
-                if (ids.frame_callback != null and event.sender == ids.frame_callback.? and event.opcode == 0) {
-                    frame_done = true;
-                }
-
-                // Keyboard quit: Escape or q
-                if (ids.keyboard != null and event.sender == ids.keyboard.?) {
-                    if (event.opcode == 3) {
-                        const key = event.read32(2);
-                        const state = event.read32(3);
-                        if (state == 1 and (key == 1 or key == 16)) {
-                            quit_requested = true;
-                            frame_done = true;
-                        }
-                    }
-                }
-
-                // Pointer motion/buttons
-                if (ids.pointer != null and event.sender == ids.pointer.?) {
-                    switch (event.opcode) {
-                        2 => {
-                            // pointer motion
-                        },
-                        3 => {
-                            const button = event.read32(2);
-                            const state = event.read32(3);
-                            if (button == 0x110 and state == 1) { // BTN_LEFT pressed
-                                std.debug.print("pointer: button left press\n", .{});
-                            }
-                        },
-                        else => {},
-                    }
-                }
-
-                if (event.sender == wayland.WL_DISPLAY and event.opcode == 0) {
-                    std.debug.print("sifr: wayland error\n", .{});
-                    return error.ProtocolError;
-                }
-            }
-        }
-
-        // Teardown
-        if (ids.keyboard) |id| try conn.send(id, 0, &.{});
-        if (ids.pointer) |id| try conn.send(id, 1, &.{});
-        if (ids.seat) |id| try conn.send(id, 3, &.{});
-        if (ids.toplevel) |id| try conn.send(id, 0, &.{});
-        if (ids.xdg_surface) |id| try conn.send(id, 0, &.{});
-        if (ids.buffer) |id| try conn.send(id, 0, &.{});
-        if (ids.shm_pool) |id| try conn.send(id, 1, &.{});
-        if (ids.surface) |id| try conn.send(id, 0, &.{});
-
-        std.debug.print("sifr: WAYLAND_PROTOCOL_OK frames={d}\n", .{frame_index});
-    }
-};
-
-pub fn main(init: std.process.Init.Minimal) !void {
-    var app = Application.init(std.heap.page_allocator);
-    try app.run(init);
-}
