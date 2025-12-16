@@ -607,3 +607,612 @@ pub const Runtime = struct {
     }
 
     pub fn deinit(self: *Runtime) void {
+        if (self.keyboard) |id| {
+            _ = self.conn.send(id, 0, &.{}) catch {};
+        }
+        if (self.pointer) |id| _ = self.conn.send(id, 1, &.{}) catch {};
+        if (self.data_device) |id| _ = self.conn.send(id, 2, &.{}) catch {};
+        if (self.data_source) |id| _ = self.conn.send(id, 1, &.{}) catch {};
+        if (self.toplevel != 0) _ = self.conn.send(self.toplevel, 0, &.{}) catch {};
+        if (self.xdg_surface != 0) _ = self.conn.send(self.xdg_surface, 0, &.{}) catch {};
+        if (self.buffer != 0) _ = self.conn.send(self.buffer, 0, &.{}) catch {};
+        if (self.shm_pool != 0) _ = self.conn.send(self.shm_pool, 1, &.{}) catch {};
+        if (self.surface != 0) _ = self.conn.send(self.surface, 0, &.{}) catch {};
+        if (self.ui_state) |*u| u.deinit();
+        if (self.gt) |*g| g.deinitSoft(&self.vk, &self.dev);
+        if (self.atlas) |a| {
+            a.deinit();
+            std.heap.page_allocator.destroy(a);
+        }
+        self.shm_buf.deinit();
+        for (self.offer_mimes.items) |m| std.heap.page_allocator.free(m);
+        self.offer_mimes.deinit(std.heap.page_allocator);
+        self.pending_events.deinit(std.heap.page_allocator);
+        self.events_arena.deinit();
+        std.heap.page_allocator.free(self.quads_buf);
+        self.conn.disconnect();
+    }
+
+    /// Recreate shm buffer + GPU target at a new size.
+    fn resize(self: *Runtime, logical_w: u32, logical_h: u32) !void {
+        const eff: f32 = if (self.fractional_active) self.fractional_scale else @as(f32, @floatFromInt(self.scale));
+        self.scale_f = eff;
+        const w: u32 = @intFromFloat(@ceil(@as(f32, @floatFromInt(logical_w)) * eff));
+        const h: u32 = @intFromFloat(@ceil(@as(f32, @floatFromInt(logical_h)) * eff));
+        self.logical_w = logical_w;
+        self.logical_h = logical_h;
+        if (w == self.width and h == self.height) return;
+        // destroy old buffer/pool objects
+        if (self.buffer != 0) {
+            _ = self.conn.send(self.buffer, 0, &.{}) catch {};
+            self.buffer = 0;
+        }
+        if (self.shm_pool != 0) {
+            _ = self.conn.send(self.shm_pool, 1, &.{}) catch {};
+            self.shm_pool = 0;
+        }
+        self.shm_buf.deinit();
+        self.width = w;
+        self.height = h;
+        self.shm_buf = try wayland.ShmBuffer.allocate(w, h);
+        try self.makeShmObjects();
+        // negotiate buffer<->surface mapping: integer buffer_scale when
+        // scale > 1; fractional density scales render at device density
+        // without an integer mapping (wl_output.scale reports scale 1 for
+        // fractional modes, so surface pixels are delivered 1:1).
+        var cursor = wayland.Cursor{};
+        if (self.scale > 1) {
+            cursor.writeI32(@intCast(self.scale));
+            _ = self.conn.send(self.surface, 8, cursor.slice()) catch {};
+        }
+        if (self.gt) |*g| {
+            g.deinitSoft(&self.vk, &self.dev);
+            self.gt = null;
+        }
+        // Only re-create the GPU text pipeline when a Vulkan device exists;
+        // in software mode self.vk/self.dev are never initialized.
+        if (self.vk_loaded) {
+            if (self.atlas) |a| {
+                if (text_gpu.GpuText.init(&self.vk, &self.dev, w, h, a.atlas_w, a.atlas_h)) |g| {
+                    self.gt = g;
+                    self.gt.?.uploadAtlas(&self.vk, &self.dev, a.atlas) catch {};
+                } else |_| {}
+            }
+        }
+    }
+
+    /// The immediate-mode UI for this frame (created when font+atlas load;
+    /// works in both GPU and software-shm modes).
+    pub fn ui(self: *Runtime) ?*ui_mod.Ui {
+        return if (self.ui_state) |*u| u else null;
+    }
+
+    pub fn requestQuit(self: *Runtime) void {
+        self.quit = true;
+    }
+
+    /// Set the system clipboard to UTF-8 text (used for copy/paste).
+    pub fn setClipboard(self: *Runtime, text: []const u8) !void {
+        const dd = self.data_device orelse return error.NoDataDevice;
+        const src = self.ids.new();
+        var cursor = wayland.Cursor{};
+        cursor.writeU32(src);
+        try self.conn.send(self.ids.linux_dmabuf.?, 0, cursor.slice()); // create_data_source
+        cursor = wayland.Cursor{};
+        cursor.str("text/plain;charset=utf-8");
+        try self.conn.send(src, 0, cursor.slice()); // offer
+        if (self.clipboard_text) |old| std.heap.page_allocator.free(old);
+        self.clipboard_text = try std.heap.page_allocator.dupe(u8, text);
+        self.data_source = src;
+        cursor = wayland.Cursor{};
+        cursor.writeU32(self.selection_serial);
+        cursor.writeU32(src);
+        try self.conn.send(dd, 1, cursor.slice()); // set_selection
+    }
+
+    // ---- event dispatch ----
+
+    fn dispatch(self: *Runtime, app: *const App, event: *wayland.Event) !void {
+        // wl_display
+        if (event.sender == wayland.WL_DISPLAY) {
+            if (event.opcode == 0) {
+                const code = event.read32(1);
+                const msg_len = event.read32(2);
+                const msg = event.payload()[12..][0 .. msg_len - 1];
+                std.debug.print("cipher: wayland error {d}: {s}\n", .{ code, msg });
+                return error.ProtocolError;
+            }
+            return; // delete_id
+        }
+        if (self.ids.registry != null and event.sender == self.ids.registry.?) return;
+        if (self.ids.shm != null and event.sender == self.ids.shm.?) return; // format
+        if (self.ids.seat != null and event.sender == self.ids.seat.? and event.opcode == 0) {
+            try self.onSeatCapabilities(event.read32(0));
+            return;
+        }
+        if (self.keyboard != null and event.sender == self.keyboard.?) {
+            switch (event.opcode) {
+                0 => {
+                    if (event.fd) |fd| _ = std.c.close(fd);
+                },
+                1 => {
+                    self.focused = true;
+                    app.onEvent(app.ptr, self, .{ .focus = true });
+                },
+                2 => {
+                    self.focused = false;
+                    app.onEvent(app.ptr, self, .{ .focus = false });
+                },
+                3 => { // key
+                    const key = event.read32(2);
+                    const state = event.read32(3);
+                    const shift = self.mods_raw & 0x1 != 0;
+                    const caps = self.mods_raw & 0x2 != 0;
+                    const m = input.mapKey(key, shift, caps);
+                    const ev = input.Event{ .key = .{
+                        .code = key,
+                        .key = m.key,
+                        .char = m.char,
+                        .mods = .{ .raw = self.mods_raw },
+                        .pressed = state == 1,
+                    } };
+                    try self.enqueue(ev);
+                    app.onEvent(app.ptr, self, ev);
+                },
+                4 => { // modifiers
+                    const depressed = event.read32(1);
+                    const latched = event.read32(2);
+                    const locked = event.read32(3);
+                    self.mods_raw = depressed | latched | locked;
+                },
+                else => {},
+            }
+            return;
+        }
+        if (self.pointer != null and event.sender == self.pointer.?) {
+            switch (event.opcode) {
+                2 => { // motion (logical coords; layout runs in logical px)
+                    self.mouse_x = @floatCast(event.fixed24_8(1));
+                    self.mouse_y = @floatCast(event.fixed24_8(2));
+                    const ev = input.Event{ .mouse_move = .{ .x = self.mouse_x, .y = self.mouse_y } };
+                    try self.enqueue(ev);
+                    app.onEvent(app.ptr, self, ev);
+                },
+                3 => { // button
+                    const button = event.read32(2);
+                    const state = event.read32(3);
+                    if (button == 0x110) {
+                        self.mouse_down = state == 1;
+                        if (state == 1) self.mouse_pressed = true;
+                    }
+                    const ev = input.Event{ .mouse_button = .{ .button = button, .pressed = state == 1 } };
+                    try self.enqueue(ev);
+                    app.onEvent(app.ptr, self, ev);
+                },
+                4 => { // axis
+                    const axis = event.read32(1);
+                    const value = event.fixed24_8(2);
+                    if (axis == 0) {
+                        const dy: f32 = @floatCast(value / 10.0); // one wheel notch ~ 10 units
+                        const ev = input.Event{ .wheel = .{ .dx = 0, .dy = dy } };
+                        try self.enqueue(ev);
+                        app.onEvent(app.ptr, self, ev);
+                    } else {
+                        const ev = input.Event{ .wheel = .{ .dx = @floatCast(value / 10.0), .dy = 0 } };
+                        try self.enqueue(ev);
+                        app.onEvent(app.ptr, self, ev);
+                    }
+                },
+                else => {},
+            }
+            return;
+        }
+        if (self.data_device != null and event.sender == self.data_device.?) {
+            switch (event.opcode) {
+                0 => { // data_offer: new id in payload[0]
+                    self.pending_offer = event.read32(0);
+                    self.clearOfferMimes();
+                },
+                4 => { // drop: receive the offered uri-list/text now
+                    try self.receiveCurrentOffer();
+                },
+                5 => { // selection
+                    self.selection_serial = event.read32(0);
+                    const offer = event.read32(1);
+                    if (offer != 0) {
+                        self.current_offer = offer;
+                        try self.receiveCurrentOffer();
+                    }
+                },
+                else => {},
+            }
+            return;
+        }
+        if (self.pending_offer != null and event.sender == self.pending_offer.?) {
+            if (event.opcode == 0) { // offer mime
+                const len = event.read32(0);
+                const mime = event.payload()[4..][0 .. len - 1];
+                try self.offer_mimes.append(std.heap.page_allocator, try std.heap.page_allocator.dupe(u8, mime));
+            }
+            return;
+        }
+        if (self.current_offer != null and event.sender == self.current_offer.?) {
+            if (event.opcode == 0) {
+                const len = event.read32(0);
+                const mime = event.payload()[4..][0 .. len - 1];
+                try self.offer_mimes.append(std.heap.page_allocator, try std.heap.page_allocator.dupe(u8, mime));
+            }
+            return;
+        }
+        if (self.data_source != null and event.sender == self.data_source.?) {
+            if (event.opcode == 1) { // send: mime + fd -> write clipboard text
+                if (event.fd) |fd| {
+                    if (self.clipboard_text) |t| {
+                        _ = std.c.write(fd, t.ptr, t.len);
+                    }
+                    _ = std.c.close(fd);
+                }
+            }
+            return;
+        }
+        if (self.ids.output != null and event.sender == self.ids.output.? and event.opcode == 3) {
+            const ns = event.readI32(0);
+            if (ns >= 1) self.applyScale(@intCast(ns)) catch |e| {
+                std.debug.print("cipher: applyScale({d}) failed: {s}\n", .{ ns, @errorName(e) });
+            };
+            return;
+        }
+        if (event.sender == self.xdg_surface) {
+            if (event.opcode == 0) { // configure
+                const serial = event.read32(0);
+                var cursor = wayland.Cursor{};
+                cursor.writeU32(serial);
+                try self.conn.send(self.xdg_surface, 4, cursor.slice());
+            }
+            return;
+        }
+        if (event.sender == self.toplevel) {
+            switch (event.opcode) {
+                0 => { // configure w,h,states (logical); buffer is scaled
+                    const w = event.readI32(0);
+                    const h = event.readI32(1);
+                    if (w > 0 and h > 0) {
+                        const lw: u32 = @intCast(w);
+                        const lh: u32 = @intCast(h);
+                        if (lw == self.logical_w and lh == self.logical_h) return;
+                        self.resize(lw, lh) catch |e| {
+                            std.debug.print("cipher: resize failed: {s}\n", .{@errorName(e)});
+                        };
+                        const ev = input.Event{ .resize = .{ .w = self.width, .h = self.height } };
+                        try self.enqueue(ev);
+                        app.onEvent(app.ptr, self, ev);
+                    }
+                },
+                1 => { // close
+                    const ev = input.Event.close;
+                    app.onEvent(app.ptr, self, ev);
+                },
+                else => {},
+            }
+            return;
+        }
+        if (self.ids.wm_base != null and event.sender == self.ids.wm_base.? and event.opcode == 0) {
+            const serial = event.read32(0);
+            var cursor = wayland.Cursor{};
+            cursor.writeU32(serial);
+            try self.conn.send(self.ids.wm_base.?, 1, cursor.slice()); // pong
+            return;
+        }
+        if (self.frame_cb != null and event.sender == self.frame_cb.?) {
+            if (event.opcode == 0) self.frame_due = true;
+            return;
+        }
+        // wl_buffer.release etc: ignore
+    }
+
+    fn clearOfferMimes(self: *Runtime) void {
+        for (self.offer_mimes.items) |m| std.heap.page_allocator.free(m);
+        self.offer_mimes.clearRetainingCapacity();
+    }
+
+    fn offerHasMime(self: *Runtime, needle: []const u8) bool {
+        for (self.offer_mimes.items) |m| {
+            if (std.mem.indexOf(u8, m, needle) != null) return true;
+        }
+        return false;
+    }
+
+    fn receiveCurrentOffer(self: *Runtime) !void {
+        const offer = self.current_offer orelse return;
+        const app_ptr_dummy: ?*const App = null;
+        _ = app_ptr_dummy;
+        const mime: []const u8 = if (self.offerHasMime("text/uri-list"))
+            "text/uri-list"
+        else if (self.offerHasMime("text/plain"))
+            "text/plain;charset=utf-8"
+        else
+            return;
+        // pipe: compositor writes into our write end
+        var fds: [2]i32 = undefined;
+        const prc = std.os.linux.pipe2(&fds, .{ .CLOEXEC = true });
+        if (@as(i64, @bitCast(prc)) < 0) return error.PipeFailed;
+        var cursor = wayland.Cursor{};
+        cursor.str(mime);
+        try self.conn.sendFd(offer, 0, cursor.slice(), fds[1]); // receive
+        _ = std.c.close(fds[1]);
+        var data = std.ArrayList(u8).empty;
+        defer data.deinit(std.heap.page_allocator);
+        var chunk: [4096]u8 = undefined;
+        while (true) {
+            const n = std.posix.read(fds[0], &chunk) catch break;
+            if (n == 0) break;
+            try data.appendSlice(std.heap.page_allocator, chunk[0..n]);
+        }
+        _ = std.c.close(fds[0]);
+        if (data.items.len == 0) return;
+        const is_uri = std.mem.indexOf(u8, mime, "uri-list") != null;
+        const text = if (is_uri)
+            try uriListToPaths(std.heap.page_allocator, data.items)
+        else
+            try std.heap.page_allocator.dupe(u8, data.items);
+        const ev = input.Event{ .paste = text };
+        try self.enqueue(ev);
+        if (self.app_ref) |app| app.onEvent(app.ptr, self, ev);
+    }
+
+    fn enqueue(self: *Runtime, ev: input.Event) !void {
+        // Strings in paste events must outlive the frame: copy into the arena.
+        if (ev == .paste) {
+            const copy = try self.events_arena.allocator().dupe(u8, ev.paste);
+            try self.pending_events.append(std.heap.page_allocator, .{ .paste = copy });
+        } else {
+            try self.pending_events.append(std.heap.page_allocator, ev);
+        }
+    }
+
+    // ---- frame loop ----
+
+    fn pump(self: *Runtime, app: *const App, timeout_ms: i32) !void {
+        var fds = [_]std.os.linux.pollfd{.{ .fd = self.conn.fd, .events = std.os.linux.POLL.IN, .revents = 0 }};
+        const rc = std.os.linux.poll(&fds, 1, timeout_ms);
+        if (@as(i64, @bitCast(rc)) < 0) {
+            if (std.os.linux.errno(rc) == .INTR) return;
+            return error.PollFailed;
+        }
+        if (rc == 0) return; // timeout
+        // Drain everything available.
+        while (true) {
+            var event = wayland.Event{};
+            self.conn.recv(&event) catch |e| switch (e) {
+                error.WouldBlock => break,
+                else => return e,
+            };
+            try self.dispatch(app, &event);
+            if (self.quit) break;
+        }
+    }
+
+    fn present(self: *Runtime, app: *const App) !void {
+        if (self.ui_state != null) {
+            var u = &self.ui_state.?;
+            u.events = self.pending_events.items; // before begin(): begin() reads events for focus semantics
+                        u.begin(@floatFromInt(self.logical_w), @floatFromInt(self.logical_h), self.mouse_x, self.mouse_y, self.mouse_down, self.mouse_pressed, self.scale_f) catch |e| {
+                if (std.c.getenv("CIPHER_DEBUG_QUADS") != null) std.debug.print("cipher: ui.begin error: {s}\n", .{@errorName(e)});
+                self.ui_state = null;
+            };
+            if (self.ui_state != null) {
+                // Re-upload the atlas if a glyph was rasterized since the last upload
+                if (self.atlas) |a| {
+                    if (a.dirty) {
+                        if (self.gt) |*g| {
+                            g.uploadAtlas(&self.vk, &self.dev, a.atlas) catch {};
+                        }
+                        a.dirty = false;
+                    }
+                }
+                app.onFrame(app.ptr, self) catch |e| {
+                    if (std.c.getenv("CIPHER_DEBUG_QUADS") != null) std.debug.print("cipher: onFrame error: {s}\n", .{@errorName(e)});
+                    self.ui_state = null;
+                };
+                if (self.ui_state != null) {
+                    u.end() catch |e| {
+                        if (std.c.getenv("CIPHER_DEBUG_QUADS") != null) std.debug.print("cipher: ui.end error: {s}\n", .{@errorName(e)});
+                        self.ui_state = null;
+                    };
+                }
+                if (self.ui_state != null) {
+                    // background content first (terminal grid, app-drawn bg),
+                    // UI widgets on top of it.
+                    var n: usize = 0;
+                    var eq_len: usize = 0;
+                    if (self.extra_quads) |eq| {
+                        const take = @min(eq.len, self.quads_buf.len);
+                        if (take > 0) @memcpy(self.quads_buf[0..take], eq[0..take]);
+                        eq_len = take;
+                        n = eq_len;
+                    }
+                    self.extra_quads = null; // one frame only
+                    n = buildQuads(self.atlas.?, u.drawCmds(), self.quads_buf, eq_len) catch |e| blk: {
+                        if (std.c.getenv("CIPHER_DEBUG_QUADS") != null) std.debug.print("cipher: buildQuads error: {s}\n", .{@errorName(e)});
+                        break :blk eq_len;
+                    };
+                    if (std.c.getenv("CIPHER_DEBUG_QUADS") != null) std.debug.print("cipher: quads n={d} extra={d} cmds={d} gt={}\n", .{ n, eq_len, u.drawCmds().len, self.gt != null });
+                    if (self.gt) |*g| {
+                        try g.render(&self.vk, &self.dev, self.quads_buf[0..n]);
+                        const src = g.pixels();
+                        @memcpy(self.shm_buf.pixels[0..src.len], src);
+                    } else {
+                        // Software-shm: clear to void, rasterize the same
+                        // quad list on the CPU (solid rects + atlas glyphs).
+                        const px: []u32 = @ptrCast(@alignCast(self.shm_buf.pixels));
+                        for (px[0 .. self.width * self.height]) |*p| p.* = 0xFF04060B;
+                        for (self.quads_buf[0..n]) |q| rasterQuad(px, self.width, self.height, q, self.atlas.?.atlas, self.atlas.?.atlas_w, self.atlas.?.atlas_h);
+                    }
+                }
+            }
+            self.mouse_pressed = false;
+        } else {
+            // Software fallback: clear to void, but still run the app's frame
+            // logic so socket pumps/timers/benchmarks keep working and the
+            // compositor keeps receiving vsync-synced commits.
+            const px: []u32 = @ptrCast(@alignCast(self.shm_buf.pixels));
+            for (px[0 .. self.width * self.height]) |*p| p.* = 0xFF04060B;
+            app.onFrame(app.ptr, self) catch {};
+            self.mouse_pressed = false;
+        }
+        self.pending_events.clearRetainingCapacity();
+        _ = self.events_arena.reset(.free_all);
+
+        // attach + damage + commit
+        var cursor = wayland.Cursor{};
+        cursor.writeU32(self.buffer);
+        cursor.writeI32(0);
+        cursor.writeI32(0);
+        try self.conn.send(self.surface, 1, cursor.slice());
+        cursor = wayland.Cursor{};
+        cursor.writeI32(0);
+        cursor.writeI32(0);
+        cursor.writeI32(@intCast(self.logical_w));
+        cursor.writeI32(@intCast(self.logical_h));
+        try self.conn.send(self.surface, 2, cursor.slice());
+        try self.conn.send(self.surface, 6, &.{});
+
+        // request next vsync frame callback
+        self.frame_cb = self.ids.new();
+        cursor = wayland.Cursor{};
+        cursor.writeU32(self.frame_cb.?);
+        try self.conn.send(self.surface, 3, cursor.slice());
+        try self.conn.send(self.surface, 6, &.{});
+    }
+
+    fn dumpFrame(self: *Runtime, n: u32) void {
+        const path = std.c.getenv("CIPHER_DUMP_FRAME") orelse return;
+        const p = std.mem.span(path);
+        const fd = std.posix.openat(std.posix.AT.FDCWD, p, .{ .ACCMODE = .WRONLY, .CREAT = true, .TRUNC = true }, 0o644) catch return;
+        defer _ = std.c.close(fd);
+        var hdr: [128]u8 = undefined;
+        const h = std.fmt.bufPrint(&hdr, "P6\n{d} {d}\n255\n", .{ self.width, self.height }) catch return;
+        _ = std.os.linux.write(fd, h.ptr, h.len);
+        // shm pixels are BGRA (ARGB8888 little-endian); emit RGB
+        const stride = self.shm_buf.stride;
+        var row_buf = std.heap.page_allocator.alloc(u8, self.width * 3) catch return;
+        defer std.heap.page_allocator.free(row_buf);
+        var y: u32 = 0;
+        while (y < self.height) : (y += 1) {
+            const src = self.shm_buf.pixels[y * stride ..][0 .. self.width * 4];
+            var x: u32 = 0;
+            while (x < self.width) : (x += 1) {
+                row_buf[x * 3 + 0] = src[x * 4 + 2]; // R
+                row_buf[x * 3 + 1] = src[x * 4 + 1]; // G
+                row_buf[x * 3 + 2] = src[x * 4 + 0]; // B
+            }
+            _ = std.os.linux.write(fd, row_buf.ptr, row_buf.len);
+        }
+        std.debug.print("CIPHER_FRAME_DUMP frame={d} path={s} size={d}x{d}\n", .{ n, p, self.width, self.height });
+    }
+
+    fn runLoop(self: *Runtime, app: *const App) !void {
+        var frames: u32 = 0;
+        // Optional test cap: CIPHER_MAX_FRAMES=N quits cleanly after N frames.
+        var max_frames: ?u32 = null;
+        if (std.c.getenv("CIPHER_MAX_FRAMES")) |p| {
+            if (std.fmt.parseInt(u32, std.mem.span(p), 10)) |n| max_frames = n else |_| {}
+        }
+        try self.present(app); // first frame immediately
+        self.dumpFrame(0);
+        while (!self.quit) {
+            try self.pump(app, -1); // block until input or vsync callback
+            if (self.frame_due) {
+                self.frame_due = false;
+                try self.present(app);
+                self.dumpFrame(frames + 1);
+                frames += 1;
+                if (max_frames) |m| {
+                    if (frames >= m) self.quit = true;
+                }
+            }
+        }
+        std.debug.print("cipher: WAYLAND_PROTOCOL_OK frames={d}\n", .{frames});
+    }
+};
+
+pub const App = struct {
+    ptr: *anyopaque,
+    onInit: *const fn (ptr: *anyopaque, rt: *Runtime) anyerror!void,
+    onEvent: *const fn (ptr: *anyopaque, rt: *Runtime, ev: input.Event) void,
+    onFrame: *const fn (ptr: *anyopaque, rt: *Runtime) anyerror!void,
+};
+
+/// Run an app. `A` may define `onInit(rt)`, `onEvent(rt, ev)`, `onFrame(rt)`.
+pub fn run(comptime A: type, app: *A) !void {
+    const H = struct {
+        fn onInit(p: *anyopaque, rt: *Runtime) anyerror!void {
+            const self: *A = @ptrCast(@alignCast(p));
+            if (@hasDecl(A, "onInit")) try self.onInit(rt);
+        }
+        fn onEvent(p: *anyopaque, rt: *Runtime, ev: input.Event) void {
+            const self: *A = @ptrCast(@alignCast(p));
+            if (@hasDecl(A, "onEvent")) self.onEvent(rt, ev);
+        }
+        fn onFrame(p: *anyopaque, rt: *Runtime) anyerror!void {
+            const self: *A = @ptrCast(@alignCast(p));
+            if (@hasDecl(A, "onFrame")) try self.onFrame(rt);
+        }
+    };
+    const vtable = App{
+        .ptr = app,
+        .onInit = H.onInit,
+        .onEvent = H.onEvent,
+        .onFrame = H.onFrame,
+    };
+    var rt = try Runtime.init(.{});
+    defer rt.deinit();
+    rt.app_ref = &vtable;
+    try vtable.onInit(vtable.ptr, &rt);
+    try rt.runLoop(&vtable);
+}
+
+/// Run an app with custom options (title/font/size).
+pub fn runWith(comptime A: type, app: *A, opts: Options) !void {
+    const H = struct {
+        fn onInit(p: *anyopaque, rt: *Runtime) anyerror!void {
+            const self: *A = @ptrCast(@alignCast(p));
+            if (@hasDecl(A, "onInit")) try self.onInit(rt);
+        }
+        fn onEvent(p: *anyopaque, rt: *Runtime, ev: input.Event) void {
+            const self: *A = @ptrCast(@alignCast(p));
+            if (@hasDecl(A, "onEvent")) self.onEvent(rt, ev);
+        }
+        fn onFrame(p: *anyopaque, rt: *Runtime) anyerror!void {
+            const self: *A = @ptrCast(@alignCast(p));
+            if (@hasDecl(A, "onFrame")) try self.onFrame(rt);
+        }
+    };
+    const vtable = App{
+        .ptr = app,
+        .onInit = H.onInit,
+        .onEvent = H.onEvent,
+        .onFrame = H.onFrame,
+    };
+    var rt = try Runtime.init(opts);
+    defer rt.deinit();
+    rt.app_ref = &vtable;
+    try vtable.onInit(vtable.ptr, &rt);
+    try rt.runLoop(&vtable);
+}
+
+test "uriListToPaths decodes file:// URIs and percent escapes" {
+    const data = "# comment\nfile:///home/sifr/My%20Music/song.flac\nfile:///tmp/a%2Bb.flac\nhttps://example.com/x\n";
+    const out = try uriListToPaths(std.testing.allocator, data);
+    defer std.testing.allocator.free(out);
+    try std.testing.expectEqualStrings("/home/sifr/My Music/song.flac\n/tmp/a+b.flac\nhttps://example.com/x\n", out);
+    std.debug.print("URILIST_OK\n", .{});
+}
+
+test "rgba01 byte order" {
+    const c = rgba01(0xFF45B5EB);
+    try std.testing.expectApproxEqAbs(@as(f32, 0x45) / 255.0, c[0], 1e-6);
+    try std.testing.expectApproxEqAbs(@as(f32, 0xB5) / 255.0, c[1], 1e-6);
+    try std.testing.expectApproxEqAbs(@as(f32, 0xEB) / 255.0, c[2], 1e-6);
+    try std.testing.expectApproxEqAbs(1.0, c[3], 1e-6);
+}
