@@ -1,4 +1,4 @@
-//! cipher-bench — hillclimb-style benchmark for the cipher framework.
+//! phantom-bench — hillclimb-style benchmark for the phantom framework.
 //!
 //! Scenes (nanoui-compatible, same-party comparisons):
 //!   text       300 labels whose numbers change every frame   (17x18 grid)
@@ -7,17 +7,17 @@
 //!
 //! Protocol per invocation: `--warmup N` frames ignored, then `--frames M`
 //! measured frames, `--repeats R` repeats. The framework (with
-//! CIPHER_FRAME_TIMING=1) prints one CIPHER_BENCH line per 300 measured
+//! PHANTOM_FRAME_TIMING=1) prints one PHANTOM_BENCH line per 300 measured
 //! frames; run per scene so every repeat dumps its own mean window.
 //!
 //! Run:
-//!   CIPHER_FRAME_TIMING=1 zig build run-bench --release -- --scene text
-//!   CIPHER_FRAME_TIMING=1 CIPHER_FORCE_SOFTWARE=1 zig build run-bench --release -- --scene text
+//!   PHANTOM_FRAME_TIMING=1 zig build run-bench --release -- --scene text
+//!   PHANTOM_FRAME_TIMING=1 PHANTOM_FORCE_SOFTWARE=1 zig build run-bench --release -- --scene text
 //!
 //! Note: WSI render_ms is vsync-wait dominated (not GPU time without
 //! timestamps); compare build/layout/encode across machines and paths.
 const std = @import("std");
-const cipher = @import("cipher");
+const phantom = @import("phantom");
 
 const Scene = enum { text, boxes, dashboard };
 
@@ -31,7 +31,7 @@ pub const Bench = struct {
     frames: u64 = 300,
     repeats: u64 = 3,
 
-    pub fn onEvent(self: *Bench, rt: *cipher.runtime.Runtime, ev: cipher.input.Event) void {
+    pub fn onEvent(self: *Bench, rt: *phantom.runtime.Runtime, ev: phantom.input.Event) void {
         switch (ev) {
             .key => |k| {
                 if (k.pressed and k.key == .esc) rt.requestQuit();
@@ -42,7 +42,7 @@ pub const Bench = struct {
         _ = self;
     }
 
-    pub fn onFrame(self: *Bench, rt: *cipher.runtime.Runtime) !void {
+    pub fn onFrame(self: *Bench, rt: *phantom.runtime.Runtime) !void {
         const u = rt.ui() orelse return;
         self.frame += 1;
         const f = self.frame;
@@ -55,7 +55,7 @@ pub const Bench = struct {
     }
 };
 
-fn sceneText(u: *cipher.ui.Ui, f: u64, rt: *cipher.runtime.Runtime) !void {
+fn sceneText(u: *phantom.ui.Ui, f: u64, rt: *phantom.runtime.Runtime) !void {
     _ = rt;
     try u.panel(.{ .fixed = WinW }, .{ .fixed = WinH }, 8, 4);
     var row: usize = 0;
@@ -67,14 +67,14 @@ fn sceneText(u: *cipher.ui.Ui, f: u64, rt: *cipher.runtime.Runtime) !void {
             var buf: [32]u8 = undefined;
             const n = (f *% 2654435761 +% row *% 97 +% col *% 613) % 100000;
             const s = std.fmt.bufPrint(&buf, "{d}", .{n}) catch "?";
-            try u.label(s, cipher.ui.COLOR_TEXT);
+            try u.label(s, phantom.ui.COLOR_TEXT);
         }
         u.endPanel();
     }
     u.endPanel();
 }
 
-fn sceneBoxes(u: *cipher.ui.Ui, f: u64, rt: *cipher.runtime.Runtime) !void {
+fn sceneBoxes(u: *phantom.ui.Ui, f: u64, rt: *phantom.runtime.Runtime) !void {
     _ = rt;
     // Full-window canvas: 600 colored rects, deterministic bounce, hue cycling.
     try u.panel(.{ .fixed = WinW }, .{ .fixed = WinH }, 0, 0);
@@ -93,7 +93,7 @@ fn sceneBoxes(u: *cipher.ui.Ui, f: u64, rt: *cipher.runtime.Runtime) !void {
     u.endPanel();
 }
 
-fn sceneDashboard(u: *cipher.ui.Ui, f: u64, rt: *cipher.runtime.Runtime) !void {
+fn sceneDashboard(u: *phantom.ui.Ui, f: u64, rt: *phantom.runtime.Runtime) !void {
     _ = rt;
     try u.panel(.{ .fixed = WinW }, .{ .fixed = WinH }, 10, 8);
     var card: usize = 0;
@@ -102,13 +102,13 @@ fn sceneDashboard(u: *cipher.ui.Ui, f: u64, rt: *cipher.runtime.Runtime) !void {
         u.current().dir = .column;
         var tbuf: [24]u8 = undefined;
         const title = std.fmt.bufPrint(&tbuf, "card {d}", .{card + 1}) catch "card";
-        try u.label(title, cipher.ui.COLOR_TEXT_DIM);
+        try u.label(title, phantom.ui.COLOR_TEXT_DIM);
         var nbuf: [32]u8 = undefined;
         const val = (f *% 2654435761 +% card *% 7919) % 1000000;
         const num = std.fmt.bufPrint(&nbuf, "{d}", .{val}) catch "?";
-        try u.label(num, cipher.ui.COLOR_TEXT);
+        try u.label(num, phantom.ui.COLOR_TEXT);
         const frac = @as(f32, @floatFromInt((f + card *% 37) % 100)) / 100.0;
-        try cipher.widgets.progress(u, WinW - 80, frac);
+        try phantom.widgets.progress(u, WinW - 80, frac);
         u.endPanel();
     }
     u.endPanel();
@@ -174,7 +174,7 @@ pub fn main(init: std.process.Init.Minimal) !void {
         const a = argv.items[i];
         if (std.mem.eql(u8, a, "--scene") and i + 1 < argv.items.len) {
             app.scene = parseScene(argv.items[i + 1]) orelse {
-                std.debug.print("cipher-bench: unknown scene {s} (text|boxes|dashboard)\n", .{argv.items[i + 1]});
+                std.debug.print("phantom-bench: unknown scene {s} (text|boxes|dashboard)\n", .{argv.items[i + 1]});
                 std.process.exit(2);
             };
             i += 1;
@@ -188,14 +188,14 @@ pub fn main(init: std.process.Init.Minimal) !void {
             app.repeats = std.fmt.parseInt(u64, argv.items[i + 1], 10) catch 3;
             i += 1;
         } else {
-            std.debug.print("cipher-bench: unknown argument {s}\n", .{a});
+            std.debug.print("phantom-bench: unknown argument {s}\n", .{a});
             std.process.exit(2);
         }
     }
 
-    try cipher.runtime.runWith(Bench, &app, .{
-        .title = "cipher-bench",
-        .app_id = "cipher-bench",
+    try phantom.runtime.runWith(Bench, &app, .{
+        .title = "phantom-bench",
+        .app_id = "phantom-bench",
         .ui_px = 16,
         .width = 1120,
         .height = 640,

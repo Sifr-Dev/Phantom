@@ -1,21 +1,36 @@
-//! `cipher new <name>` — scaffold a runnable cipher app with a path
-//! dependency on the framework. The fingerprint is computed the way zig
-//! computes it (non-zero/non-0xffffffff id + CRC32 of the package name), so
-//! the generated package builds on the first try.
+//! `phantom new <name>` — scaffold a runnable app that consumes Phantom as a
+//! build-time package dependency.
+//!
+//! Two dependency forms are supported, and the caller must pick one:
+//!
+//!   --path <checkout>          development, a local Phantom checkout
+//!   --url <url> --hash <hash>  release, a pinned archive (zig fetch --save)
+//!
+//! Nothing is guessed: the tool never looks for an installed Phantom, a
+//! sibling checkout or an environment variable pointing at a framework tree.
+//! The generated app is a standalone binary once built.
 const std = @import("std");
 const util = @import("util.zig");
 
 const usage =
-    \\cipher new <name> [--cipher PATH]
+    \\phantom new <name> [--path CHECKOUT | --url URL --hash HASH]
     \\
-    \\  Creates ./<name>/ as a cipher app: build.zig, build.zig.zon,
+    \\  Creates ./<name>/ as a Phantom app: build.zig, build.zig.zon,
     \\  src/main.zig (a running window — Esc quits), README, .gitignore.
     \\
-    \\  PATH is the framework checkout (default: $CIPHER_HOME, else
-    \\  ../Cipher relative to where you create the app). A relative
-    \\  path is used verbatim; an absolute one is relativized to the app.
+    \\  --path CHECKOUT          depend on a local Phantom checkout (development)
+    \\  --url URL --hash HASH    depend on a pinned Phantom archive (release)
+    \\
+    \\  For the release form, resolve the hash once with:
+    \\    zig fetch --save <url>
+    \\  and copy the value from the generated build.zig.zon.
     \\
 ;
+
+const Dep = union(enum) {
+    path: []const u8,
+    archive: struct { url: []const u8, hash: []const u8 },
+};
 
 pub fn run(alloc: std.mem.Allocator, argv: []const []const u8) !u8 {
     if (argv.len < 1) {
@@ -23,24 +38,40 @@ pub fn run(alloc: std.mem.Allocator, argv: []const []const u8) !u8 {
         return 2;
     }
     var name: ?[]const u8 = null;
-    var cipher_arg: ?[]const u8 = null;
+    var path_arg: ?[]const u8 = null;
+    var url_arg: ?[]const u8 = null;
+    var hash_arg: ?[]const u8 = null;
     var i: usize = 0;
     while (i < argv.len) : (i += 1) {
         const a = argv[i];
-        if (std.mem.eql(u8, a, "--cipher")) {
+        if (std.mem.eql(u8, a, "--path")) {
             if (i + 1 >= argv.len) {
-                std.debug.print("cipher new: --cipher needs a path\n", .{});
+                std.debug.print("phantom new: --path needs a checkout path\n", .{});
                 return 2;
             }
-            cipher_arg = argv[i + 1];
+            path_arg = argv[i + 1];
+            i += 1;
+        } else if (std.mem.eql(u8, a, "--url")) {
+            if (i + 1 >= argv.len) {
+                std.debug.print("phantom new: --url needs an archive URL\n", .{});
+                return 2;
+            }
+            url_arg = argv[i + 1];
+            i += 1;
+        } else if (std.mem.eql(u8, a, "--hash")) {
+            if (i + 1 >= argv.len) {
+                std.debug.print("phantom new: --hash needs a package hash\n", .{});
+                return 2;
+            }
+            hash_arg = argv[i + 1];
             i += 1;
         } else if (std.mem.startsWith(u8, a, "--")) {
-            std.debug.print("cipher new: unknown option {s}\n{s}", .{ a, usage });
+            std.debug.print("phantom new: unknown option {s}\n{s}", .{ a, usage });
             return 2;
         } else if (name == null) {
             name = a;
         } else {
-            std.debug.print("cipher new: unexpected argument {s}\n", .{a});
+            std.debug.print("phantom new: unexpected argument {s}\n", .{a});
             return 2;
         }
     }
@@ -49,41 +80,71 @@ pub fn run(alloc: std.mem.Allocator, argv: []const []const u8) !u8 {
         return 2;
     };
     if (!validName(n)) {
-        std.debug.print("cipher new: '{s}' is not a valid name (letters, digits, '-' and '_', 1-64 chars)\n", .{n});
+        std.debug.print("phantom new: '{s}' is not a valid name (letters, digits, '-' and '_', 1-64 chars)\n", .{n});
         return 2;
     }
 
+    const dep: Dep = blk: {
+        if (path_arg != null and url_arg != null) {
+            std.debug.print("{s}", .{usage});
+            return 2;
+        }
+        if (path_arg) |p| break :blk .{ .path = p };
+        if (url_arg) |u| {
+            const h = hash_arg orelse {
+                std.debug.print("phantom new: --url also needs --hash (zig fetch --save <url> prints it)\n", .{});
+                return 2;
+            };
+            break :blk .{ .archive = .{ .url = u, .hash = h } };
+        }
+        std.debug.print("phantom new: choose a dependency form\n\n{s}", .{usage});
+        return 2;
+    };
+
     if (util.exists(n)) {
-        std.debug.print("cipher new: '{s}' already exists\n", .{n});
+        std.debug.print("phantom new: '{s}' already exists\n", .{n});
         return 1;
     }
 
-    // Resolve the framework path to absolute, then relativize it against the
-    // APP directory (build.zig.zon paths resolve from the package root).
     var cwd_buf: [4096]u8 = undefined;
     const cwd_len = std.os.linux.getcwd(&cwd_buf, cwd_buf.len);
     if (std.posix.errno(cwd_len) != .SUCCESS) {
-        std.debug.print("cipher new: cannot read cwd\n", .{});
+        std.debug.print("phantom new: cannot read cwd\n", .{});
         return 1;
     }
     const cwd: []const u8 = cwd_buf[0..cwd_len];
     const app_dir = try std.fs.path.join(alloc, &.{ cwd, n });
     defer alloc.free(app_dir);
 
-    const chosen = cipher_arg orelse util.env("CIPHER_HOME") orelse "../Cipher";
-    const abs = if (std.fs.path.isAbsolute(chosen))
-        try alloc.dupe(u8, chosen)
-    else blk: {
-        const joined = try std.fs.path.resolve(alloc, &.{ cwd, chosen });
-        break :blk joined;
-    };
-    defer alloc.free(abs);
-    if (!util.isDir(abs)) {
-        std.debug.print("cipher new: framework not found at {s}\n       (pass --cipher PATH or set CIPHER_HOME)\n", .{abs});
-        return 1;
+    // The dependency entry: a local checkout is relativized against the app
+    // directory (build.zig.zon paths resolve from the package root); an
+    // archive URL is written verbatim with its hash.
+    var dep_zon: []u8 = undefined;
+    var source_note: []const u8 = "";
+    switch (dep) {
+        .path => |chosen| {
+            const abs = if (std.fs.path.isAbsolute(chosen))
+                try alloc.dupe(u8, chosen)
+            else
+                try std.fs.path.resolve(alloc, &.{ cwd, chosen });
+            defer alloc.free(abs);
+            if (!util.isDir(abs)) {
+                std.debug.print("phantom new: no Phantom checkout at {s}\n", .{abs});
+                return 1;
+            }
+            const rel = try std.fs.path.relativeAlloc(alloc, app_dir, null, app_dir, abs);
+            dep_zon = try std.fmt.allocPrint(alloc, ".phantom = .{{ .path = \"{s}\" }},", .{rel});
+            // rel stays alive through the final status message (page allocator,
+            // process-lifetime); it must not be freed while source_note points
+            // at it.
+            source_note = rel;
+        },
+        .archive => |a| {
+            dep_zon = try std.fmt.allocPrint(alloc, ".phantom = .{{ .url = \"{s}\", .hash = {s} }},", .{ a.url, a.hash });
+            source_note = a.url;
+        },
     }
-    const cipher_rel = try std.fs.path.relativeAlloc(alloc, app_dir, null, app_dir, abs);
-    defer alloc.free(cipher_rel);
+    defer alloc.free(dep_zon);
 
     // Fingerprint: non-zero/non-0xffffffff id + CRC32(zon name), as zig does.
     var prng = std.Random.DefaultPrng.init(blk: {
@@ -105,16 +166,6 @@ pub fn run(alloc: std.mem.Allocator, argv: []const []const u8) !u8 {
     try util.makeDir(n);
     try util.makeDir(src_dir);
 
-    var zon_name = std.ArrayList(u8).empty;
-    defer zon_name.deinit(alloc);
-    for (zn) |c| try zon_name.append(alloc, c);
-
-    const w = struct {
-        fn path(alloc_: std.mem.Allocator, dir: []const u8, file: []const u8) ![]u8 {
-            return std.fs.path.join(alloc_, &.{ dir, file });
-        }
-    };
-
     const build_zig = try std.fmt.allocPrint(alloc,
         \\const std = @import("std");
         \\
@@ -122,7 +173,9 @@ pub fn run(alloc: std.mem.Allocator, argv: []const []const u8) !u8 {
         \\    const target = b.standardTargetOptions(.{{}});
         \\    const optimize = b.standardOptimizeOption(.{{}});
         \\
-        \\    const cipher = b.dependency("cipher", .{{ .target = target, .optimize = optimize }}).module("cipher");
+        \\    // Phantom is a build-time dependency: this module is compiled into
+        \\    // the app. The finished binary needs no Phantom installation.
+        \\    const phantom = b.dependency("phantom", .{{ .target = target, .optimize = optimize }}).module("phantom");
         \\
         \\    const app_mod = b.createModule(.{{
         \\        .root_source_file = b.path("src/main.zig"),
@@ -130,7 +183,7 @@ pub fn run(alloc: std.mem.Allocator, argv: []const []const u8) !u8 {
         \\        .optimize = optimize,
         \\    }});
         \\    app_mod.link_libc = true;
-        \\    app_mod.addImport("cipher", cipher);
+        \\    app_mod.addImport("phantom", phantom);
         \\
         \\    const exe = b.addExecutable(.{{ .name = "{s}", .root_module = app_mod }});
         \\    b.installArtifact(exe);
@@ -149,24 +202,24 @@ pub fn run(alloc: std.mem.Allocator, argv: []const []const u8) !u8 {
         \\    .fingerprint = 0x{x},
         \\    .minimum_zig_version = "0.17.1",
         \\    .dependencies = .{{
-        \\        .cipher = .{{ .path = "{s}" }},
+        \\        {s}
         \\    }},
         \\    .paths = .{{ "build.zig", "build.zig.zon", "src", "README.md" }},
         \\}}
         \\
-    , .{ zon_name.items, fingerprint_hex, cipher_rel });
+    , .{ zn, fingerprint_hex, dep_zon });
     defer alloc.free(build_zon);
 
     const main_zig = try std.fmt.allocPrint(alloc,
-        \\//! {s} — an app built on the cipher framework.
+        \\//! {s} — an app built on the Phantom framework.
         \\//! Esc quits; edit src/main.zig and rebuild with `zig build run`.
         \\const std = @import("std");
-        \\const cipher = @import("cipher");
+        \\const phantom = @import("phantom");
         \\
         \\pub const App = struct {{
         \\    frames: u64 = 0,
         \\
-        \\    pub fn onEvent(self: *App, rt: *cipher.runtime.Runtime, ev: cipher.input.Event) void {{
+        \\    pub fn onEvent(self: *App, rt: *phantom.runtime.Runtime, ev: phantom.input.Event) void {{
         \\        _ = self;
         \\        switch (ev) {{
         \\            .key => |k| {{ if (k.pressed and k.key == .esc) rt.requestQuit(); }},
@@ -175,14 +228,14 @@ pub fn run(alloc: std.mem.Allocator, argv: []const []const u8) !u8 {
         \\        }}
         \\    }}
         \\
-        \\    pub fn onFrame(self: *App, rt: *cipher.runtime.Runtime) !void {{
+        \\    pub fn onFrame(self: *App, rt: *phantom.runtime.Runtime) !void {{
         \\        const u = rt.ui() orelse return;
         \\        self.frames += 1;
         \\        try u.panel(.{{ .fixed = 460 }}, .{{ .fixed = 170 }}, 16, 12);
-        \\        try u.label("{s}", cipher.ui.COLOR_TEXT);
+        \\        try u.label("{s}", phantom.ui.COLOR_TEXT);
         \\        var buf: [64]u8 = undefined;
         \\        const s = try std.fmt.bufPrint(&buf, "frame {{d}} — zero-install native window", .{{self.frames}});
-        \\        try u.label(s, cipher.ui.COLOR_TEXT_DIM);
+        \\        try u.label(s, phantom.ui.COLOR_TEXT_DIM);
         \\        if (try u.button("Esc quits")) rt.requestQuit();
         \\        u.endPanel();
         \\    }}
@@ -191,7 +244,7 @@ pub fn run(alloc: std.mem.Allocator, argv: []const []const u8) !u8 {
         \\pub fn main(init: std.process.Init.Minimal) !void {{
         \\    _ = init;
         \\    var app = App{{}};
-        \\    try cipher.runtime.run(App, &app);
+        \\    try phantom.runtime.run(App, &app);
         \\}}
         \\
     , .{ n, n });
@@ -200,7 +253,7 @@ pub fn run(alloc: std.mem.Allocator, argv: []const []const u8) !u8 {
     const readme = try std.fmt.allocPrint(alloc,
         \\# {s}
         \\
-        \\An app built with the [cipher](https://github.com/Sifr-Dev/Phantom) framework.
+        \\An app built with the [Phantom](https://github.com/Sifr-Dev/Phantom) framework.
         \\
         \\## Run it
         \\
@@ -209,16 +262,26 @@ pub fn run(alloc: std.mem.Allocator, argv: []const []const u8) !u8 {
         \\```
         \\
         \\Requires Zig 0.17.1 and a Wayland session (XWayland not required).
-        \\No Cipher runtime or installed font is required. The default font
-        \\and its OFL license are compiled into the executable. Platform
+        \\No Phantom runtime or installed font is required: the framework modules
+        \\and the default font are compiled into the executable. Platform
         \\requirements are the system C loader, a Wayland session and its
         \\libraries, and a Vulkan ICD for GPU acceleration (software fallback:
-        \\`CIPHER_FORCE_SOFTWARE=1`).
+        \\`PHANTOM_FORCE_SOFTWARE=1`).
         \\
-        \\The framework source this app builds against is at `{s}` (see
-        \\`build.zig.zon`); re-point it there if you move the checkout.
+        \\The `phantom` dependency is declared in `build.zig.zon`:
+        \\`{s}`.
         \\
-    , .{ n, cipher_rel });
+        \\## Standalone binary
+        \\
+        \\```sh
+        \\zig build -Doptimize=ReleaseSafe
+        \\ldd zig-out/bin/{s}          # libc, libm and the ELF loader only
+        \\```
+        \\
+        \\Phantom is a build-time dependency. The binary carries the framework,
+        \\the text engine and the font; nothing looks for a Phantom checkout.
+        \\
+    , .{ n, source_note, n });
     defer alloc.free(readme);
 
     const gitignore = ".zig-cache/\nzig-out/\n";
@@ -227,9 +290,9 @@ pub fn run(alloc: std.mem.Allocator, argv: []const []const u8) !u8 {
         \\# Working on {s}
         \\
         \\- Build: `zig build` · run: `zig build run` · test: `zig build test`
-        \\- The app imports `cipher` from the framework checkout in build.zig.zon
-        \\- CIPHER_MAX_FRAMES=N runs N frames then exits (headless checks)
-        \\- CIPHER_DUMP_FRAME=/path.ppm dumps the frame (readback verification)
+        \\- The app imports `phantom` from the package dependency in build.zig.zon
+        \\- PHANTOM_MAX_FRAMES=N runs N frames then exits (headless checks)
+        \\- PHANTOM_DUMP_FRAME=/path.ppm dumps the frame (readback verification)
         \\- Never commit .zig-cache/ or zig-out/
         \\
     , .{n});
@@ -244,7 +307,7 @@ pub fn run(alloc: std.mem.Allocator, argv: []const []const u8) !u8 {
         .{ "AGENTS.md", agents },
     };
     inline for (files) |f| {
-        const p = try w.path(alloc, n, f[0]);
+        const p = try std.fs.path.join(alloc, &.{ n, f[0] });
         defer alloc.free(p);
         try util.writeFile(p, f[1]);
     }
@@ -255,9 +318,9 @@ pub fn run(alloc: std.mem.Allocator, argv: []const []const u8) !u8 {
         \\  cd {s}
         \\  zig build run
         \\
-        \\Framework: {s}
+        \\Phantom dependency: {s}
         \\
-    , .{ n, n, cipher_rel });
+    , .{ n, n, source_note });
     return 0;
 }
 

@@ -1,9 +1,9 @@
-//! Cipher app runtime: owns the Wayland connection, the window, keyboard /
+//! Phantom app runtime: owns the Wayland connection, the window, keyboard /
 //! pointer / clipboard input, and the vsync frame loop. Apps implement
 //! `onInit` / `onEvent` / `onFrame` and draw with the immediate-mode `Ui`;
 //! the runtime renders the UI through the GPU text pipeline into wl_shm.
 //!
-//! Run an app with `cipher.runtime.run(MyApp, &app)`.
+//! Run an app with `phantom.runtime.run(MyApp, &app)`.
 const std = @import("std");
 
 const wayland = @import("../os/linux/wayland/wayland_client.zig");
@@ -27,8 +27,8 @@ pub const DEFAULT_W: u32 = 960;
 pub const DEFAULT_H: u32 = 600;
 
 pub const Options = struct {
-    title: []const u8 = "cipher",
-    app_id: []const u8 = "cipher",
+    title: []const u8 = "phantom",
+    app_id: []const u8 = "phantom",
     /// Optional SFNT data, which must outlive the runtime. The built-in OFL
     /// font is used when this is null; no filesystem font is required.
     font_data: ?[]const u8 = null,
@@ -40,12 +40,12 @@ pub const Options = struct {
     /// typically pass paths (the runtime reads them) rather than buffers.
     fallback_font_paths: []const []const u8 = &.{},
     /// Integer buffer scale for HiDPI (1 = normal, 2 = 200%). Can be
-    /// overridden at startup with CIPHER_FORCE_SCALE=<n>. A compositor that
+    /// overridden at startup with PHANTOM_FORCE_SCALE=<n>. A compositor that
     /// sends wl_output.scale changes the value dynamically (best effort).
     scale: u32 = 1,
     /// Fractional density factor for HiDPI (e.g. 1.5 = render at 150% device
     /// pixels with a 1:1 mapping; the umbriel compositor reports scale 1 for
-    /// such surfaces). Set via CIPHER_FORCE_SCALE_FRAC. The
+    /// such surfaces). Set via PHANTOM_FORCE_SCALE_FRAC. The
     /// wp_fractional_scale/wp_viewporter session-object path was removed —
     /// umbriel kills the client connection when those objects are created.
     fractional_scale: f32 = 1.0,
@@ -184,7 +184,7 @@ fn shadowCoverage(x: f32, y: f32, half_w: f32, half_h: f32, radius: f32, blur: f
 /// CPU rasterizer for one GPU-shaped quad (solid rect when the UVs are the
 /// reserved (0,0)-(0,0) white texel, else an atlas-sampled glyph quad).
 /// Blends source-over into the ARGB8888 (0xAARRGGBB) shm framebuffer.
-/// Used only when no Vulkan device is available (CIPHER_FORCE_SOFTWARE=1
+/// Used only when no Vulkan device is available (PHANTOM_FORCE_SOFTWARE=1
 /// or headless/driverless sessions).
 pub fn rasterQuad(px: []u32, fb_w: u32, fb_h: u32, q: text_gpu.Quad, atlas: []const u8, atlas_w: u32, atlas_h: u32) void {
     const solid = q.u0 == 0 and q.v0 == 0 and q.u1 == 0 and q.v1 == 0;
@@ -367,7 +367,7 @@ pub const Runtime = struct {
     width: u32, // device pixels (logical * scale)
     height: u32,
     scale: u32 = 1, // wl_buffer scale (compositor HiDPI factor, integer)
-    scale_pinned: bool = false, // CIPHER_FORCE_SCALE / Options.scale pins scale; wl_output is ignored then
+    scale_pinned: bool = false, // PHANTOM_FORCE_SCALE / Options.scale pins scale; wl_output is ignored then
     scale_f: f32 = 1.0, // effective emission scale (integer or fractional)
     fractional_scale: f32 = 1.0,
     fractional_active: bool = false,
@@ -424,10 +424,10 @@ pub const Runtime = struct {
     pub fn init(opts: Options) !Runtime {
         var self: Runtime = @import("../core/types.zig").zeroed(Runtime);
         self.opts = opts;
-        // HiDPI scale: CIPHER_FORCE_SCALE beats Options.scale; integer clamp.
+        // HiDPI scale: PHANTOM_FORCE_SCALE beats Options.scale; integer clamp.
         var scale: u32 = opts.scale;
         var pinned = opts.scale != 1;
-        if (std.c.getenv("CIPHER_FORCE_SCALE")) |p| {
+        if (std.c.getenv("PHANTOM_FORCE_SCALE")) |p| {
             if (std.fmt.parseInt(u32, std.mem.span(p), 10)) |s| {
                 if (s >= 1 and s <= 8) {
                     scale = s;
@@ -436,7 +436,7 @@ pub const Runtime = struct {
             } else |_| {}
         }
         var fractional: f32 = opts.fractional_scale;
-        if (std.c.getenv("CIPHER_FORCE_SCALE_FRAC")) |p| {
+        if (std.c.getenv("PHANTOM_FORCE_SCALE_FRAC")) |p| {
             if (std.fmt.parseFloat(f32, std.mem.span(p))) |f| {
                 if (f >= 1.0 and f <= 4.0) fractional = f;
             } else |_| {}
@@ -450,7 +450,7 @@ pub const Runtime = struct {
         self.logical_h = opts.height;
         const dev_w: u32 = @intFromFloat(@ceil(@as(f32, @floatFromInt(opts.width)) * self.scale_f));
         const dev_h: u32 = @intFromFloat(@ceil(@as(f32, @floatFromInt(opts.height)) * self.scale_f));
-        std.debug.print("cipher: scale={d} fractional={} (opts {d}x{d} -> {d}x{d} device px)\n", .{ self.scale_f, self.fractional_active, opts.width, opts.height, dev_w, dev_h });
+        std.debug.print("phantom: scale={d} fractional={} (opts {d}x{d} -> {d}x{d} device px)\n", .{ self.scale_f, self.fractional_active, opts.width, opts.height, dev_w, dev_h });
         self.conn = try wayland.Connection.connect(std.heap.page_allocator);
         self.ids = .{};
         self.ids.registry = self.conn.registry_token;
@@ -481,10 +481,10 @@ pub const Runtime = struct {
         self.g_dm = dm_g.name;
 
         // Bind globals.
-        const debug_globals = std.c.getenv("CIPHER_DEBUG_GLOBALS") != null;
+        const debug_globals = std.c.getenv("PHANTOM_DEBUG_GLOBALS") != null;
         if (debug_globals) {
             for (self.conn.globals.items) |g| {
-                std.debug.print("cipher: global {s} v{d} name={d}\n", .{ g.interface, g.version, g.name });
+                std.debug.print("phantom: global {s} v{d} name={d}\n", .{ g.interface, g.version, g.name });
             }
         }
         if (output_g) |og| {
@@ -513,20 +513,20 @@ pub const Runtime = struct {
             wayland.surfaceSetBufferScale(self.conn, self.surface, @intCast(self.scale));
         }
         wayland.surfaceCommit(self.conn, self.surface);
-        if (std.c.getenv("CIPHER_TRACE_STARTUP") != null) std.debug.print("cipher[trace]: surface committed t={d}ms\n", .{@divTrunc(nowNs(), 1000000)});
+        if (std.c.getenv("PHANTOM_TRACE_STARTUP") != null) std.debug.print("phantom[trace]: surface committed t={d}ms\n", .{@divTrunc(nowNs(), 1000000)});
 
         // Blocking wait for the first configure (socket still blocking).
         var configured = false;
-        const debug_init_events = std.c.getenv("CIPHER_DEBUG_GLOBALS") != null;
+        const debug_init_events = std.c.getenv("PHANTOM_DEBUG_GLOBALS") != null;
         while (!configured) {
             _ = try self.conn.waitDispatch(-1);
             for (self.conn.events.items) |*event| {
-                if (debug_init_events) std.debug.print("cipher: event sender={d} opcode={d} len={d}\n", .{ event.sender, event.opcode, event.payload().len });
-                if (std.c.getenv("CIPHER_TRACE_STARTUP") != null) std.debug.print("cipher[trace]: event sender={d} opcode={d} len={d} t={d}ms\n", .{ event.sender, event.opcode, event.payload().len, nowNs() });
+                if (debug_init_events) std.debug.print("phantom: event sender={d} opcode={d} len={d}\n", .{ event.sender, event.opcode, event.payload().len });
+                if (std.c.getenv("PHANTOM_TRACE_STARTUP") != null) std.debug.print("phantom[trace]: event sender={d} opcode={d} len={d} t={d}ms\n", .{ event.sender, event.opcode, event.payload().len, nowNs() });
                 if (event.sender == self.xdg_surface and event.opcode == 0) {
                     wayland.xdgSurfaceAckConfigure(self.conn, self.xdg_surface, event.read32(0));
                     configured = true;
-                    if (std.c.getenv("CIPHER_TRACE_STARTUP") != null) std.debug.print("cipher[trace]: configured t={d}ms\n", .{@divTrunc(nowNs(), 1000000)});
+                    if (std.c.getenv("PHANTOM_TRACE_STARTUP") != null) std.debug.print("phantom[trace]: configured t={d}ms\n", .{@divTrunc(nowNs(), 1000000)});
                 }
                 try self.dispatchInitEvent(event);
             }
@@ -537,16 +537,16 @@ pub const Runtime = struct {
         // not during the configure burst — umbriel kills the connection when
         // clients register objects during its configure sequence.
         try self.makeShmObjects();
-        if (std.c.getenv("CIPHER_TRACE_STARTUP") != null) std.debug.print("cipher[trace]: shm objects t={d}ms\n", .{@divTrunc(nowNs(), 1000000)});
+        if (std.c.getenv("PHANTOM_TRACE_STARTUP") != null) std.debug.print("phantom[trace]: shm objects t={d}ms\n", .{@divTrunc(nowNs(), 1000000)});
 
         // GPU + font + UI (all optional; software fallback presents clear color).
-        const force_sw = std.c.getenv("CIPHER_FORCE_SOFTWARE") != null;
+        const force_sw = std.c.getenv("PHANTOM_FORCE_SOFTWARE") != null;
         // Load font + atlas unconditionally; software rendering works without Vulkan.
         // The default is embedded and independent of the host font setup.
         // An app can explicitly supply bytes or an external path instead.
         const font_data = if (opts.font_path) |path|
             readFileAlloc(path, std.heap.page_allocator) catch |e| {
-                std.debug.print("cipher: cannot load font {s}: {s}\n", .{ path, @errorName(e) });
+                std.debug.print("phantom: cannot load font {s}: {s}\n", .{ path, @errorName(e) });
                 return error.FontLoadFailed;
             }
         else
@@ -577,14 +577,14 @@ pub const Runtime = struct {
                     if (text_gpu.GpuText.init(&self.vk, &self.dev, self.width, self.height, self.atlas.?.atlas_w, self.atlas.?.atlas_h)) |g| {
                         self.gt = g;
                         self.gt.?.uploadAtlas(&self.vk, &self.dev, self.atlas.?.atlas) catch {
-                            std.debug.print("cipher: gpu block failed at uploadAtlas\n", .{});
+                            std.debug.print("phantom: gpu block failed at uploadAtlas\n", .{});
                             self.gt = null;
                         };
-                    } else |e| std.debug.print("cipher: gpu block failed at GpuText.init: {s}\n", .{@errorName(e)});
-                } else |e| std.debug.print("cipher: gpu block failed at createDevice: {s}\n", .{@errorName(e)});
-            } else |e| std.debug.print("cipher: gpu block failed at load: {s}\n", .{@errorName(e)});
-            // CIPHER_DUMP_ATLAS debug output
-            if (std.c.getenv("CIPHER_DUMP_ATLAS")) |p| {
+                    } else |e| std.debug.print("phantom: gpu block failed at GpuText.init: {s}\n", .{@errorName(e)});
+                } else |e| std.debug.print("phantom: gpu block failed at createDevice: {s}\n", .{@errorName(e)});
+            } else |e| std.debug.print("phantom: gpu block failed at load: {s}\n", .{@errorName(e)});
+            // PHANTOM_DUMP_ATLAS debug output
+            if (std.c.getenv("PHANTOM_DUMP_ATLAS")) |p| {
                 const fd = std.posix.openat(std.posix.AT.FDCWD, std.mem.span(p), .{ .ACCMODE = .WRONLY, .CREAT = true, .TRUNC = true }, 0o644) catch null;
                 if (fd) |f| {
                     defer _ = std.c.close(f);
@@ -602,32 +602,32 @@ pub const Runtime = struct {
                 }
             }
         } else |e| {
-            std.debug.print("cipher: invalid font data: {s}\n", .{@errorName(e)});
+            std.debug.print("phantom: invalid font data: {s}\n", .{@errorName(e)});
             return error.FontLoadFailed;
         }
         // WSI: direct Vulkan presentation (no readback/wl_shm on this path)
-        if (self.vk_loaded and std.c.getenv("CIPHER_FORCE_SOFTWARE") == null and std.c.getenv("CIPHER_DISABLE_WSI") == null) {
+        if (self.vk_loaded and std.c.getenv("PHANTOM_FORCE_SOFTWARE") == null and std.c.getenv("PHANTOM_DISABLE_WSI") == null) {
             const surf_proxy = self.conn.proxyFromToken(self.surface);
             if (surf_proxy) |proxy| {
                 if (swapchain_mod.Swapchain.init(&self.vk, &self.dev, @as(?*anyopaque, self.conn.display), @as(?*anyopaque, proxy), self.width, self.height, std.heap.page_allocator)) |sc| {
                     const boxed = try std.heap.page_allocator.create(swapchain_mod.Swapchain);
                     boxed.* = sc;
                     self.swapchain = boxed;
-                    std.debug.print("cipher: WSI swapchain active ({d}x{d} format {d})\n", .{ sc.width, sc.height, sc.format });
+                    std.debug.print("phantom: WSI swapchain active ({d}x{d} format {d})\n", .{ sc.width, sc.height, sc.format });
                 } else |e| {
-                    std.debug.print("cipher: WSI unavailable, falling back to shm present ({s})\n", .{@errorName(e)});
+                    std.debug.print("phantom: WSI unavailable, falling back to shm present ({s})\n", .{@errorName(e)});
                 }
             }
         }
-        std.debug.print("cipher: render path = {s}\n", .{if (self.swapchain != null and self.gt != null) "vulkan-wsi" else if (self.gt != null) "vulkan-gpu-ui-shm" else "software-shm"});
+        std.debug.print("phantom: render path = {s}\n", .{if (self.swapchain != null and self.gt != null) "vulkan-wsi" else if (self.gt != null) "vulkan-gpu-ui-shm" else "software-shm"});
         if (self.swapchain != null and self.gt == null)
-            std.debug.print("cipher: WARNING: GPU text pipeline unavailable; presenting via CPU raster (GPU path disabled)\n", .{});
+            std.debug.print("phantom: WARNING: GPU text pipeline unavailable; presenting via CPU raster (GPU path disabled)\n", .{});
 
         // Bind after the initial configure sequence. Keyboard editing remains
         // available when a compositor does not advertise text-input-v3.
         if (self.conn.findGlobal("zwp_text_input_manager_v3") != null) {
             self.ime = text_input.TextInput.create(self.conn, self.ids.seat.?) catch |e| blk: {
-                std.debug.print("cipher: text-input-v3 unavailable: {s}\n", .{@errorName(e)});
+                std.debug.print("phantom: text-input-v3 unavailable: {s}\n", .{@errorName(e)});
                 break :blk null;
             };
             if (self.ime) |ime| {
@@ -647,7 +647,7 @@ pub const Runtime = struct {
             const msglen: usize = @intCast(event.read32(2));
             const start: usize = 12;
             const msg = if (msglen > 0 and start + msglen - 1 <= event.payload().len) event.payload()[start .. start + msglen - 1] else "?";
-            std.debug.print("cipher: WAYLAND_ERROR object={d} code={d} msg={s}\n", .{ obj, code, msg });
+            std.debug.print("phantom: WAYLAND_ERROR object={d} code={d} msg={s}\n", .{ obj, code, msg });
             return error.ProtocolError;
         }
         if (self.ids.output != null and event.sender == self.ids.output.? and event.opcode == 3) {
@@ -668,7 +668,7 @@ pub const Runtime = struct {
                         const lh: u32 = @intCast(h);
                         if (lw == self.logical_w and lh == self.logical_h) return;
                         self.resize(lw, lh) catch |e| {
-                            std.debug.print("cipher: resize failed: {s}\n", .{@errorName(e)});
+                            std.debug.print("phantom: resize failed: {s}\n", .{@errorName(e)});
                         };
                     }
                 },
@@ -701,7 +701,7 @@ pub const Runtime = struct {
     fn applyScale(self: *Runtime, ns: u32) !void {
         if (ns < 1 or ns > 8) return;
         if (self.scale_pinned) {
-            std.debug.print("cipher: wl_output.scale={d} ignored (pinned to {d}; unset CIPHER_FORCE_SCALE to follow the compositor)\n", .{ ns, self.scale });
+            std.debug.print("phantom: wl_output.scale={d} ignored (pinned to {d}; unset PHANTOM_FORCE_SCALE to follow the compositor)\n", .{ ns, self.scale });
             return;
         }
         if (ns == self.scale) return;
@@ -712,7 +712,7 @@ pub const Runtime = struct {
             wayland.surfaceSetBufferScale(self.conn, self.surface, @intCast(ns));
         }
         if (self.logical_w != 0) try self.resize(self.logical_w, self.logical_h);
-        std.debug.print("cipher: wl_output.scale -> {d} ({d}x{d} device px)\n", .{ ns, lw * ns, lh * ns });
+        std.debug.print("phantom: wl_output.scale -> {d} ({d}x{d} device px)\n", .{ ns, lw * ns, lh * ns });
     }
 
     fn makeShmObjects(self: *Runtime) !void {
@@ -777,7 +777,7 @@ pub const Runtime = struct {
         self.height = h;
         if (self.swapchain) |sc| {
             sc.recreate(&self.vk, &self.dev, w, h) catch {
-                std.debug.print("cipher: swapchain recreate failed, falling back to shm present\n", .{});
+                std.debug.print("phantom: swapchain recreate failed, falling back to shm present\n", .{});
                 sc.deinit(&self.vk, &self.dev);
                 std.heap.page_allocator.destroy(sc);
                 self.swapchain = null;
@@ -942,7 +942,7 @@ pub const Runtime = struct {
                 const code = event.read32(1);
                 const msg_len = event.read32(2);
                 const msg = event.payload()[12..][0 .. msg_len - 1];
-                std.debug.print("cipher: wayland error {d}: {s}\n", .{ code, msg });
+                std.debug.print("phantom: wayland error {d}: {s}\n", .{ code, msg });
                 return error.ProtocolError;
             }
             return; // delete_id
@@ -959,12 +959,12 @@ pub const Runtime = struct {
                 1 => {
                     self.selection_serial = event.read32(0);
                     self.focused = true;
-                    if (std.c.getenv("CIPHER_DEBUG_FOCUS") != null) std.debug.print("cipher: keyboard enter (focused)\n", .{});
+                    if (std.c.getenv("PHANTOM_DEBUG_FOCUS") != null) std.debug.print("phantom: keyboard enter (focused)\n", .{});
                     app.onEvent(app.ptr, self, .{ .focus = true });
                 },
                 2 => {
                     self.focused = false;
-                    if (std.c.getenv("CIPHER_DEBUG_FOCUS") != null) std.debug.print("cipher: keyboard leave (unfocused)\n", .{});
+                    if (std.c.getenv("PHANTOM_DEBUG_FOCUS") != null) std.debug.print("phantom: keyboard leave (unfocused)\n", .{});
                     app.onEvent(app.ptr, self, .{ .focus = false });
                 },
                 3 => { // key
@@ -1088,7 +1088,7 @@ pub const Runtime = struct {
         if (self.ids.output != null and event.sender == self.ids.output.? and event.opcode == 3) {
             const ns = event.readI32(0);
             if (ns >= 1) self.applyScale(@intCast(ns)) catch |e| {
-                std.debug.print("cipher: applyScale({d}) failed: {s}\n", .{ ns, @errorName(e) });
+                std.debug.print("phantom: applyScale({d}) failed: {s}\n", .{ ns, @errorName(e) });
             };
             return;
         }
@@ -1108,7 +1108,7 @@ pub const Runtime = struct {
                         const lh: u32 = @intCast(h);
                         if (lw == self.logical_w and lh == self.logical_h) return;
                         self.resize(lw, lh) catch |e| {
-                            std.debug.print("cipher: resize failed: {s}\n", .{@errorName(e)});
+                            std.debug.print("phantom: resize failed: {s}\n", .{@errorName(e)});
                         };
                         const ev = input.Event{ .resize = .{ .w = self.width, .h = self.height } };
                         try self.enqueue(ev);
@@ -1207,7 +1207,7 @@ pub const Runtime = struct {
         }
     }
 
-    // ---- frame timing instrumentation (opt-in, CIPHER_FRAME_TIMING=1) ----
+    // ---- frame timing instrumentation (opt-in, PHANTOM_FRAME_TIMING=1) ----
     // Phases: build (begin + atlas + app.onFrame), layout (flexbox + cmd
     // emission), encode (cmds -> quads), render (GPU / software raster).
     // First TIMING_WARM frames count as warmup and are excluded.
@@ -1216,7 +1216,7 @@ pub const Runtime = struct {
 
     fn timingEnabled(self: *Runtime) bool {
         if (!self.timing_init) {
-            self.timing_on = std.c.getenv("CIPHER_FRAME_TIMING") != null;
+            self.timing_on = std.c.getenv("PHANTOM_FRAME_TIMING") != null;
             self.timing_init = true;
         }
         return self.timing_on;
@@ -1229,7 +1229,7 @@ pub const Runtime = struct {
         const layout_ms = @as(f64, @floatFromInt(self.t_layout_ns)) / 1e6 / @as(f64, @floatFromInt(n));
         const encode_ms = @as(f64, @floatFromInt(self.t_encode_ns)) / 1e6 / @as(f64, @floatFromInt(n));
         const render_ms = @as(f64, @floatFromInt(self.t_render_ns)) / 1e6 / @as(f64, @floatFromInt(n));
-        std.debug.print("CIPHER_BENCH frames={d} build_ms={d:.3} layout_ms={d:.3} encode_ms={d:.3} render_ms={d:.3}\n", .{ n, build_ms, layout_ms, encode_ms, render_ms });
+        std.debug.print("PHANTOM_BENCH frames={d} build_ms={d:.3} layout_ms={d:.3} encode_ms={d:.3} render_ms={d:.3}\n", .{ n, build_ms, layout_ms, encode_ms, render_ms });
         // Reset the window so each TIMING_EVERY-frame block reports its own mean.
         self.t_build_ns = 0;
         self.t_layout_ns = 0;
@@ -1270,7 +1270,7 @@ pub const Runtime = struct {
             u.events = self.pending_events.items; // before begin(): begin() reads events for focus semantics
             self.text_controller.beginFrame();
             u.begin(@floatFromInt(self.logical_w), @floatFromInt(self.logical_h), self.mouse_x, self.mouse_y, self.mouse_down, self.mouse_pressed, self.scale_f) catch |e| {
-                if (std.c.getenv("CIPHER_DEBUG_QUADS") != null) std.debug.print("cipher: ui.begin error: {s}\n", .{@errorName(e)});
+                if (std.c.getenv("PHANTOM_DEBUG_QUADS") != null) std.debug.print("phantom: ui.begin error: {s}\n", .{@errorName(e)});
                 self.ui_state = null;
             };
             if (self.ui_state != null) {
@@ -1284,13 +1284,13 @@ pub const Runtime = struct {
                     }
                 }
                 app.onFrame(app.ptr, self) catch |e| {
-                    if (std.c.getenv("CIPHER_DEBUG_QUADS") != null) std.debug.print("cipher: onFrame error: {s}\n", .{@errorName(e)});
+                    if (std.c.getenv("PHANTOM_DEBUG_QUADS") != null) std.debug.print("phantom: onFrame error: {s}\n", .{@errorName(e)});
                     self.ui_state = null;
                 };
                 if (timing) m1 = fnnowNs();
                 if (self.ui_state != null) {
                     u.end() catch |e| {
-                        if (std.c.getenv("CIPHER_DEBUG_QUADS") != null) std.debug.print("cipher: ui.end error: {s}\n", .{@errorName(e)});
+                        if (std.c.getenv("PHANTOM_DEBUG_QUADS") != null) std.debug.print("phantom: ui.end error: {s}\n", .{@errorName(e)});
                         self.ui_state = null;
                     };
                     if (timing) m2 = fnnowNs();
@@ -1308,14 +1308,14 @@ pub const Runtime = struct {
                     }
                     self.extra_quads = null; // one frame only
                     n = buildQuads(self.atlas.?, u.drawCmds(), self.quads_buf, eq_len) catch |e| blk: {
-                        if (std.c.getenv("CIPHER_DEBUG_QUADS") != null) std.debug.print("cipher: buildQuads error: {s}\n", .{@errorName(e)});
+                        if (std.c.getenv("PHANTOM_DEBUG_QUADS") != null) std.debug.print("phantom: buildQuads error: {s}\n", .{@errorName(e)});
                         break :blk eq_len;
                     };
                     if (timing) m3 = fnnowNs();
-                    if (std.c.getenv("CIPHER_DEBUG_QUADS") != null) std.debug.print("cipher: quads n={d} extra={d} cmds={d} gt={}\n", .{ n, eq_len, u.drawCmds().len, self.gt != null });
+                    if (std.c.getenv("PHANTOM_DEBUG_QUADS") != null) std.debug.print("phantom: quads n={d} extra={d} cmds={d} gt={}\n", .{ n, eq_len, u.drawCmds().len, self.gt != null });
                     if (self.gt != null and self.swapchain != null) {
                         self.gt.?.renderPresent(&self.vk, &self.dev, self.quads_buf[0..n], self.swapchain.?) catch |e| blk: {
-                            if (std.c.getenv("CIPHER_DEBUG_QUADS") != null) std.debug.print("cipher: renderPresent error: {s}\n", .{@errorName(e)});
+                            if (std.c.getenv("PHANTOM_DEBUG_QUADS") != null) std.debug.print("phantom: renderPresent error: {s}\n", .{@errorName(e)});
                             if (e == error.OutOfDate) {
                                 self.swapchain.?.recreate(&self.vk, &self.dev, self.width, self.height) catch {};
                             }
@@ -1377,7 +1377,7 @@ pub const Runtime = struct {
     }
 
     fn dumpFrame(self: *Runtime, n: u32) void {
-        const path = std.c.getenv("CIPHER_DUMP_FRAME") orelse return;
+        const path = std.c.getenv("PHANTOM_DUMP_FRAME") orelse return;
         const p = std.mem.span(path);
         const fd = std.posix.openat(std.posix.AT.FDCWD, p, .{ .ACCMODE = .WRONLY, .CREAT = true, .TRUNC = true }, 0o644) catch return;
         defer _ = std.c.close(fd);
@@ -1405,14 +1405,14 @@ pub const Runtime = struct {
             }
             _ = std.os.linux.write(fd, row_buf.ptr, row_buf.len);
         }
-        std.debug.print("CIPHER_FRAME_DUMP frame={d} path={s} size={d}x{d}\n", .{ n, p, self.width, self.height });
+        std.debug.print("PHANTOM_FRAME_DUMP frame={d} path={s} size={d}x{d}\n", .{ n, p, self.width, self.height });
     }
 
     fn runLoop(self: *Runtime, app: *const App) !void {
         var frames: u32 = 0;
-        // Optional test cap: CIPHER_MAX_FRAMES=N quits cleanly after N frames.
+        // Optional test cap: PHANTOM_MAX_FRAMES=N quits cleanly after N frames.
         var max_frames: ?u32 = null;
-        if (std.c.getenv("CIPHER_MAX_FRAMES")) |p| {
+        if (std.c.getenv("PHANTOM_MAX_FRAMES")) |p| {
             if (std.fmt.parseInt(u32, std.mem.span(p), 10)) |n| max_frames = n else |_| {}
         }
         try self.present(app); // first frame immediately
@@ -1432,7 +1432,7 @@ pub const Runtime = struct {
                 }
             }
         }
-        std.debug.print("cipher: WAYLAND_PROTOCOL_OK frames={d}\n", .{frames});
+        std.debug.print("phantom: WAYLAND_PROTOCOL_OK frames={d}\n", .{frames});
     }
 };
 

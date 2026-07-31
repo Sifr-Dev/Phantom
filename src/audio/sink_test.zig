@@ -51,7 +51,7 @@ test "null sink accepts whole frames and rejects partial frames" {
 
 test "wav capture round-trips s16le stereo frames" {
     const alloc = std.testing.allocator;
-    const path = try std.fmt.allocPrint(alloc, "/tmp/cipher-sink-rt-{d}.wav", .{std.os.linux.getpid()});
+    const path = try std.fmt.allocPrint(alloc, "/tmp/phantom-sink-rt-{d}.wav", .{std.os.linux.getpid()});
     defer alloc.free(path);
     {
         var s = try sink.openWav(alloc, .{ .rate = 44100, .channels = 2, .format = .s16le }, path);
@@ -75,7 +75,7 @@ test "wav capture round-trips s16le stereo frames" {
 
 test "wav capture round-trips f32le mono frames" {
     const alloc = std.testing.allocator;
-    const path = try std.fmt.allocPrint(alloc, "/tmp/cipher-sink-f32-{d}.wav", .{std.os.linux.getpid()});
+    const path = try std.fmt.allocPrint(alloc, "/tmp/phantom-sink-f32-{d}.wav", .{std.os.linux.getpid()});
     defer alloc.free(path);
     {
         var s = try sink.openWav(alloc, .{ .rate = 48000, .channels = 1, .format = .f32le }, path);

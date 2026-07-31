@@ -10,8 +10,10 @@ A zero-dependency, Vulkan-native Linux application framework written from scratc
   <img alt="Linux x86_64" src="https://img.shields.io/badge/LINUX-x86__64-58a6ff?logo=linux&logoColor=white">
 </p>
 
-> Repository: `https://github.com/Sifr-Dev/Phantom`. The package name (`.cipher`),
-> build target and CLI binary (`cipher`) are unchanged for compatibility.
+> Repository: `https://github.com/Sifr-Dev/Phantom`. Package `.phantom`, modules
+> `phantom` / `phantom-term` / `phantom-audio`, CLI binary `phantom`. Phantom is a
+> build-time dependency only — an app that uses it is one standalone binary and
+> needs no Phantom installation at runtime.
 
 ## What it is
 
@@ -46,7 +48,7 @@ sink.
   Pulse backends loaded through `dlopen`; `src/audio/sink_test.zig` (8 tests)
   includes a WAV round-trip and clean skips when no audio server is running.
 - **Application framework and CLI** — `src/framework/runtime.zig`,
-  `src/framework/input.zig`, text field/IME model; `cipher new`, `cipher doctor`
+  `src/framework/input.zig`, text field/IME model; `phantom new`, `phantom doctor`
   and the scaffold are documented and exercised in `docs/GETTING_STARTED.md`.
 - **Deterministic snapshot gate** — `zig build snapshot` regenerates the
   software frame and compares it with `tests/golden/hello.sha256`.
@@ -56,35 +58,65 @@ sink.
 ## Quick start
 
 ```sh
-git clone https://github.com/Sifr-Dev/Phantom.git Cipher
-cd Cipher
-zig build                      # builds zig-out/bin/cipher and the example apps
+git clone https://github.com/Sifr-Dev/Phantom.git Phantom
+cd Phantom
+zig build                      # zig-out/bin/{phantom-surface,phantom-hello,phantom}
 zig build test                 # unit and integration tests
-./zig-out/bin/cipher doctor    # Zig + Wayland + Vulkan + fonts
+./zig-out/bin/phantom doctor   # Zig + Wayland + Vulkan + fonts
 ```
 
-Build your own app from the parent directory:
+Build your own app against this checkout:
 
 ```sh
 cd ..
-CIPHER_HOME=$PWD/Cipher ./Cipher/zig-out/bin/cipher new my-app
+./Phantom/zig-out/bin/phantom new my-app --path ./Phantom
 cd my-app && zig build run     # a window; Esc quits
 ```
+
+`phantom new` requires an explicit dependency source: `--path <checkout>` for
+development or `--url <archive> --hash <hash>` for a pinned release. It never
+searches for an installed framework, a sibling directory or an environment
+variable, and the generated app has no runtime dependency on Phantom.
 
 Requirements: Zig 0.17.1, a Wayland compositor (`WAYLAND_DISPLAY`,
 `XDG_RUNTIME_DIR`), and a Vulkan ICD for the GPU path. `apps/hello.zig` is the
 canonical small example (`zig build run-hello`).
+
+## Using Phantom in a project
+
+Two files, no installation, no environment variables:
+
+```zig
+// build.zig.zon
+.dependencies = .{
+    // development: a local checkout
+    .phantom = .{ .path = "../Phantom" },
+    // release: a pinned archive (zig fetch --save <url> prints the hash)
+    // .phantom = .{ .url = "https://…/phantom-0.2.0.tar.gz", .hash = 0x… },
+},
+```
+
+```zig
+// build.zig
+const phantom = b.dependency("phantom", .{ .target = target, .optimize = optimize })
+    .module("phantom");
+app_mod.addImport("phantom", phantom);
+```
+
+The resulting executable contains the framework, the text engine and the
+bundled font. `tools/check-standalone.sh` fails the build if a binary
+references a Phantom path, a Phantom shared object or a framework symbol.
 
 ## Verification
 
 Run on this host (Ryzen 7 7435HS, RTX 4060 Laptop, Wayland, Zig 0.17.1):
 
 ```sh
-CIPHER_SKIP_PERF_GATE=1 zig build test
+PHANTOM_SKIP_PERF_GATE=1 zig build test
 ```
 
 Observed: exit 0, **160 tests passed, 0 failed**, across 20 test executables
-(the machine-dependent VT throughput gate is skipped by `CIPHER_SKIP_PERF_GATE`,
+(the machine-dependent VT throughput gate is skipped by `PHANTOM_SKIP_PERF_GATE`,
 as in CI). Builds:
 
 ```sh
@@ -98,10 +130,22 @@ shared runner without a GPU, once against lavapipe with
 `VK_LAYER_KHRONOS_validation`; GPU-only tests skip honestly when no ICD exists.
 See `.github/workflows/ci.yml`.
 
+Dependency and naming proof:
+
+```sh
+zig build verify          # tests + check-name + check-standalone
+```
+
+`verify` runs the unit suites, fails if the retired product name survives, and
+checks that built binaries link system libraries only. Recorded `ldd` output
+and the exact checks are in `docs/GETTING_STARTED.md` §5 and
+`docs/ARCHITECTURE.md` (Consuming Phantom).
+
 ## Architecture
 
 ```
-src/root.zig                 app entry: Wayland session, frame loop, demo UI
+src/phantom.zig              public module: runtime, ui, widgets, input, gpu…
+src/surface.zig              app entry proof: Wayland session, frame loop, demo UI
 src/core/types.zig           handles, errors, diagnostics
 src/os/linux/wayland/        dlopen'd libwayland-client wrapper + generated tables
 src/gpu/vulkan/              dlopen'd libvulkan: device, pipelines, swapchain, shaders
@@ -123,9 +167,9 @@ decisions with their evidence.
 - **Janus** (`Sifr-Dev/janus`) — GPU-native terminal built on this framework.
 - **Nebula** (`Sifr-Dev/nebula`) — terminal multiplexer/engine built on this framework.
 - **Nocturne** (`Sifr-Dev/nocturne`) — offline FLAC player built on this framework.
-- **CipherDesk** (`Sifr-Dev/CipherDesk`) — the earlier combined apps repository.
+- **PhantomDesk** (`Sifr-Dev/PhantomDesk`) — the earlier combined apps repository.
   It is **superseded and archived**; its apps now live in the three repositories
-  above, and its remaining documentation is folded into Phantom. CipherDesk is
+  above, and its remaining documentation is folded into Phantom. PhantomDesk is
   not a separate product and receives no new work.
 
 ## Benchmarks

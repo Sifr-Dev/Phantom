@@ -208,7 +208,7 @@ test "atlas: measure + drawText produce expected ink; PPM evidence" {
     const fb = try std.testing.allocator.alloc(u32, W * H);
     defer std.testing.allocator.free(fb);
     for (fb) |*p| p.* = 0xFF04060B; // void background
-    try at.drawText(fb, W, H, 8, 64, "Cipher 0.17", 0xFFEBB545); // brass text
+    try at.drawText(fb, W, H, 8, 64, "Phantom 0.17", 0xFFEBB545); // brass text
 
     var ink: usize = 0;
     var brassish: usize = 0;

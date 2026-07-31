@@ -1,12 +1,12 @@
-//! Cipher — zero-dependency native Linux GPU UI framework for Zig.
+//! Phantom — zero-dependency native Linux GPU UI framework for Zig.
 //!
-//! Import this module from an app (`mod.addImport("cipher", cipher_mod)`):
+//! Import this module from an app (`mod.addImport("phantom", phantom_mod)`):
 //!
 //! ```zig
-//! const cipher = @import("cipher");
+//! const phantom = @import("phantom");
 //! pub fn main(init: std.process.Init.Minimal) !void {
 //!     var app = MyApp{};
-//!     try cipher.runtime.run(MyApp, &app);
+//!     try phantom.runtime.run(MyApp, &app);
 //! }
 //! ```
 pub const resources = @import("resources");

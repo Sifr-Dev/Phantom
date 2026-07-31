@@ -24,7 +24,7 @@ scope that follows. It contains:
 | release binary — rex (CLI) | 216 KB | same |
 | unit suite | 41/41 runtime tests pass (direct runner); other suites green | 2025-01-06; cold `zig build test` prints spurious `failed command` lines, exit 0 — **pre-existing runner quirk, reproduced on unmodified HEAD** |
 | compositor | umbriel (wlroots-based) | live |
-| fallback path | wl_shm + software raster, pixel-identical dump to GPU path | `CIPHER_DUMP_FRAME` |
+| fallback path | wl_shm + software raster, pixel-identical dump to GPU path | `PHANTOM_DUMP_FRAME` |
 | zero-copy GPU→compositor | yes, `VK_KHR_wayland_surface` + swapchain present, no readback | `src/gpu/vulkan/swapchain.zig` |
 | VT stack | xterm-grade parser, grid, kitty keyboard protocol, mode 2026 | unit tests + live negotiation in janus |
 | idle CPU | **not measured** (expected ~0 given poll-blocking loop — unverified) | — |
@@ -45,7 +45,7 @@ Caveats recorded honestly: no GPU timestamps on this path (their Metal numbers
 are theirs, not ours); encode CPU on the CPU raster is 4–75 ms (that is the real
 cost of the shadow/blend rasterizer in software, not of frame logic); their
 CPU-frame numbers reproduce on our hardware. **Update (2025-02-07):** the
-Phantom harness now exists (see framework/cipher-bench work, docs/BENCH.md) —
+Phantom harness now exists (see framework/phantom-bench work, docs/BENCH.md) —
 CPU phases measured on this host (text 0.166 / boxes 0.146 / dashboard 0.065 ms
 build+layout+encode vs nanoui's 0.374 / 0.238 / 0.104 ms), with the scene
 asymmetries and unmeasured present-path caveats written into BENCH.md. The
@@ -214,7 +214,7 @@ recorded honestly.)
 
 | # | gap | who has it | effort class |
 |---|---|---|---|
-| 1 | `cipher new` CLI: scaffold a buildable app, check toolchain | nui (nanoui), mygo | days |
+| 1 | `phantom new` CLI: scaffold a buildable app, check toolchain | nui (nanoui), mygo | days |
 | 2 | snapshot/offscreen test harness (`nui snapshot`) + UI-level Tester | nui | weeks |
 | 3 | motion system (springs, presence, stagger) | nanoui/GPUI-motion | weeks |
 | 4 | kit components: dialog, toast, tabs, select, popover, tooltip mgmt | nanoui Kit | weeks |
@@ -228,7 +228,7 @@ recorded honestly.)
 | 12 | fractional scaling, output hotplug, xdg-decoration | all | weeks |
 | 13 | CI matrix: lavapipe + at least one real compositor (umbriel in container), GPU-optional | nanoui (linux.Dockerfile) | weeks |
 | 14 | docs good enough for a stranger (getting started, reference, examples) | partial (README + ARCHITECTURE) | weeks |
-| 15 | example gallery (≥5 apps of distinct kinds: terminal, monitor, player, launcher, dashboard) | CipherDesk (2) + hello | months |
+| 15 | example gallery (≥5 apps of distinct kinds: terminal, monitor, player, launcher, dashboard) | PhantomDesk (2) + hello | months |
 
 ## 6. The depth roadmap — "leaps beyond" made concrete
 
@@ -246,7 +246,7 @@ umbriel/Mutter.
 a second backend). Kiosk, HMI, digital signage, embedded: the app owns the
 display. *Promise*: Linux fullscreen apps with the binary-size and latency of
 a TUI and the pixels of a GPU app — a category no incumbent toolkit occupies
-cleanly (eglfs is Qt-only and immature; GTK cannot). *Proof*: same `cipher`
+cleanly (eglfs is Qt-only and immature; GTK cannot). *Proof*: same `phantom`
 module, two present backends behind one interface; atomic modeset; tear-free
 flips; fallback to composited if DRM master unavailable.
 
@@ -262,7 +262,7 @@ frame. Track a dirty-rect ledger per quad/glyph; skip frames with empty
 dirty set; present partial wl_shm buffers via damage regions; on GPU, skip
 draw call ranges. *Promise*: idle apps present exactly nothing. *Proof*:
 frame-count under zero input (should be 0 beyond cursor), battery/CPU delta,
-`CIPHER_DUMP_FRAME` diffs.
+`PHANTOM_DUMP_FRAME` diffs.
 
 **D5. Subsurface-layered popups & overlays** (`wl_subsurface`,
 `zwlr_layer_shell_v1` for layer surfaces). Menus/tooltips that composite
@@ -285,12 +285,12 @@ via AT-SPI XML.
 
 **D8. Startup-to-pixel budget + measured idle ≈ 0.** execve → first frame
 < 100 ms cold (ReleaseSmall), < 16 ms warm cache; idle RSS < 15 MB; idle CPU
-= 0 in poll. *Proof*: `cipher bench` (exists) + a scripted harness; published
+= 0 in poll. *Proof*: `phantom bench` (exists) + a scripted harness; published
 table with methodology (same machine class as nanoui’s hillclimb).
 
 **D9. Snapshot-as-contract testing.** Every app + widget scene renders
 headless to PNG; CI compares against golden images with perceptual tolerance;
-`cipher snapshot --script` for scripted interaction (click/type/key). This is
+`phantom snapshot --script` for scripted interaction (click/type/key). This is
 how we keep Qt/GTK-grade regressions out without their C++ army. *Proof*:
 canary scene that fails when a glyph raster changes.
 
@@ -304,7 +304,7 @@ apps (janus, nocturne, examples/*)        — ship themselves; framework ships n
 
 Rules that make it a framework, not a demo:
 1. **Every public surface is documented + tested** (no “internal” modules apps
-   import); `term_api.zig`/`cipher.zig` style façade discipline; missing
+   import); `term_api.zig`/`phantom.zig` style façade discipline; missing
    feature ⇒ either added or filed, never imported from src/ internals.
 2. **The framework never links third-party C libraries at build time** —
    system libs are dlopen’d at runtime (wayland-client, xkbcommon, vulkan;
@@ -320,7 +320,7 @@ Rules that make it a framework, not a demo:
 1. (done) module split of Janus; framework consumer packaging.
 2. docs: getting-started for strangers + examples gallery (hello → clock →
    text-view → monitor → player); each example runs in CI (headless dump).
-3. `cipher` CLI: `new`/`build`/`run`/`doctor` (Zig-native; checks zig,
+3. `phantom` CLI: `new`/`build`/`run`/`doctor` (Zig-native; checks zig,
    wayland socket, libvulkan, font, ICD — remediation hints; no network).
 4. D8 measurement harness (bench in CI, published JSON; honest caveats) —
    establishes the “we beat it or we say so” culture with receipts.
@@ -359,7 +359,7 @@ before repeating any "nanoui/mygo/gpui does X" statement.
 
 ## 11. Sources
 
-Local: `sifr-native` tree (src/gpu/vulkan/*, src/os/linux/wayland/*,
+Local: this `Phantom` tree (src/gpu/vulkan/*, src/os/linux/wayland/*,
 src/term/*, docs/ decision records), 2025-01-06 live runs (release binaries
 312/349/216 KB ReleaseSmall; exit 0; frame dumps), `umbriel` compositor.
 External (retrieved 2025-01-06): justrach/nanoui README

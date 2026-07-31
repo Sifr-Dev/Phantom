@@ -1,4 +1,4 @@
-//! Small platform helpers shared by the cipher CLI — deliberately thin,
+//! Small platform helpers shared by the phantom CLI — deliberately thin,
 //! syscall-level, no framework dependency (a CLI must not pull a UI runtime).
 const std = @import("std");
 

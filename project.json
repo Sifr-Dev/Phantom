@@ -1,9 +1,8 @@
 {
   "name": "Phantom",
   "displayName": "Phantom",
-  "former_name": "Cipher",
   "description": "Zero-dependency, Vulkan-native Linux application framework (Wayland + Vulkan via dlopen, from-zero text/UI/terminal/audio stack)",
-  "summary": "Native graphics and application framework written from scratch in Zig; repository slug, package and CLI remain Cipher/cipher for compatibility.",
+  "summary": "Native graphics and application framework written from scratch in Zig, consumed as a build-time package dependency (modules phantom, phantom-term, phantom-audio) and shipped inside the app binary.",
   "stack": [
     "zig"
   ],
@@ -11,5 +10,12 @@
   "primary_language": "Zig",
   "repository": "https://github.com/Sifr-Dev/Phantom",
   "license": "MIT",
+  "modules": [
+    "phantom",
+    "phantom-term",
+    "phantom-audio"
+  ],
+  "cli": "phantom",
+  "dependency_model": "build-time package (build.zig.zon), never a runtime or system dependency",
   "test_count": 160
 }

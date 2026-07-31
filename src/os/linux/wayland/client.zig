@@ -124,7 +124,7 @@ pub const ShmBuffer = struct {
         const stride = width * 4;
         const size: usize = @intCast(stride * height);
 
-        const memfd_rc = std.os.linux.memfd_create("sifr-shm", 1); // MFD_CLOEXEC
+        const memfd_rc = std.os.linux.memfd_create("phantom-shm", 1); // MFD_CLOEXEC
         if (@as(i64, @bitCast(memfd_rc)) < 0) return Error.OutOfMemory;
         const fd: i32 = @intCast(memfd_rc);
         errdefer _ = std.os.linux.close(fd);

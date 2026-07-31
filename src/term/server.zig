@@ -50,7 +50,7 @@ const TestServer = struct {
     fn init(allocator: std.mem.Allocator, tmp: *std.testing.TmpDir) !TestServer {
         // Unix socket paths are limited to 107 bytes, much shorter than a
         // test-cache path. The random test id and pid isolate every test.
-        const directory = try std.fmt.allocPrint(allocator, "/tmp/cipher-term-{d}-{s}", .{ std.os.linux.getpid(), tmp.sub_path });
+        const directory = try std.fmt.allocPrint(allocator, "/tmp/phantom-term-{d}-{s}", .{ std.os.linux.getpid(), tmp.sub_path });
         errdefer allocator.free(directory);
         try std.Io.Dir.createDirAbsolute(std.testing.io, directory, .default_dir);
         errdefer std.Io.Dir.deleteDirAbsolute(std.testing.io, directory) catch {};
@@ -236,7 +236,7 @@ pub const Server = struct {
         defer json.freeValue(self.allocator, v);
         const op = if (v.get("op")) |o| o.strOf() orelse "" else "";
         if (std.mem.eql(u8, op, "hello")) {
-            const e = try self.makeObj(&[_]json.Value.Entry{ .{ .key = "ok", .value = .{ .bool = true } }, .{ .key = "server", .value = try self.vstr("cipher-rex") }, .{ .key = "version", .value = .{ .num = 1 } } });
+            const e = try self.makeObj(&[_]json.Value.Entry{ .{ .key = "ok", .value = .{ .bool = true } }, .{ .key = "server", .value = try self.vstr("phantom-rex") }, .{ .key = "version", .value = .{ .num = 1 } } });
             try self.reply(c, .{ .obj = e });
         } else if (std.mem.eql(u8, op, "ls")) {
             try self.opLs(c);

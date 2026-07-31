@@ -1,4 +1,4 @@
-//! audio-sink example — the smallest program that makes sound with Cipher.
+//! audio-sink example — the smallest program that makes sound with Phantom.
 //!
 //! It opens a 440 Hz sine through the best available backend (Pulse/PipeWire
 //! or ALSA), writes a short tone, drains, and closes. If no audio server is
