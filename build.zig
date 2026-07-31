@@ -4,49 +4,86 @@ pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
 
-    const root_mod = b.createModule(.{
-        .root_source_file = b.path("src/root.zig"),
-        .target = target,
-        .optimize = optimize,
+    // ------------------------------------------------------------------
+    // Public modules. These are what a consuming project gets through
+    //     b.dependency("phantom", .{ .target = target, .optimize = optimize })
+    //      .module("phantom")
+    // Phantom is a build-time dependency: the module is compiled into the
+    // consumer's binary. There is no Phantom runtime, service or installed
+    // filesystem tree to find later.
+    //
+    // The modules are declared without a target/optimize so they inherit the
+    // consumer's compilation settings (native, cross, Debug, ReleaseFast…).
+    // ------------------------------------------------------------------
+    const phantom_mod = b.addModule("phantom", .{
+        .root_source_file = b.path("src/phantom.zig"),
     });
-    root_mod.link_libc = true;
-    root_mod.addAnonymousImport("resources", .{ .root_source_file = b.path("resources.zig") });
+    phantom_mod.link_libc = true;
+    phantom_mod.addAnonymousImport("resources", .{ .root_source_file = b.path("resources.zig") });
 
-    const exe = b.addExecutable(.{
-        .name = "sifr",
-        .root_module = root_mod,
-    });
-    b.installArtifact(exe);
-
-    const run_cmd = b.addRunArtifact(exe);
-    run_cmd.step.dependOn(b.getInstallStep());
-
-    const run_step = b.step("run", "Run sifr framework surface proof");
-    run_step.dependOn(&run_cmd.step);
-
-    // Reusable framework modules + example app. addModule() also registers
-    // these modules for external consumers (build.zig.zon path/url dep):
-    //   const cipher = b.dependency("cipher", .{}).module("cipher");
-    const cipher_mod = b.addModule("cipher", .{
-        .root_source_file = b.path("src/cipher.zig"),
-        .target = target,
-        .optimize = optimize,
-    });
-    cipher_mod.link_libc = true;
-    cipher_mod.addAnonymousImport("resources", .{ .root_source_file = b.path("resources.zig") });
-    const term_mod = b.addModule("term", .{
+    const term_mod = b.addModule("phantom-term", .{
         .root_source_file = b.path("src/term_api.zig"),
-        .target = target,
-        .optimize = optimize,
     });
     term_mod.link_libc = true;
     term_mod.addAnonymousImport("resources", .{ .root_source_file = b.path("resources.zig") });
-    const audio_mod = b.addModule("audio", .{
+
+    const audio_mod = b.addModule("phantom-audio", .{
         .root_source_file = b.path("src/audio_api.zig"),
+    });
+    audio_mod.link_libc = true;
+
+    // ------------------------------------------------------------------
+    // Executables in this repository
+    // ------------------------------------------------------------------
+    const surface_mod = b.createModule(.{
+        .root_source_file = b.path("src/surface.zig"),
         .target = target,
         .optimize = optimize,
     });
-    audio_mod.link_libc = true;
+    surface_mod.link_libc = true;
+    surface_mod.addAnonymousImport("resources", .{ .root_source_file = b.path("resources.zig") });
+    const surface = b.addExecutable(.{ .name = "phantom-surface", .root_module = surface_mod });
+    b.installArtifact(surface);
+
+    const run_surface = b.addRunArtifact(surface);
+    run_surface.step.dependOn(b.getInstallStep());
+    b.step("run", "Run the Phantom surface proof (framebuffer + GPU UI slice)").dependOn(&run_surface.step);
+
+    const hello_mod = b.createModule(.{
+        .root_source_file = b.path("apps/hello.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    hello_mod.link_libc = true;
+    hello_mod.addImport("phantom", phantom_mod);
+    const hello = b.addExecutable(.{
+        .name = "phantom-hello",
+        .root_module = hello_mod,
+    });
+    b.installArtifact(hello);
+
+    // Bounded, compositor-aware smoke run. Never blocks waiting for input.
+    const run_hello = b.addSystemCommand(&.{ "sh", "tools/run-hello.sh" });
+    run_hello.addFileArg(hello.getEmittedBin());
+    run_hello.step.dependOn(b.getInstallStep());
+    b.step("run-hello", "Run the Phantom hello app for a bounded number of frames (Esc quits; skips without a compositor)").dependOn(&run_hello.step);
+
+    // Phantom apps live in their own repositories and consume Phantom as a
+    // pinned package dependency — this repo is the framework plus examples.
+
+    // phantom-bench — hillclimb-style benchmark scenes (examples/bench).
+    const bench_mod = b.createModule(.{
+        .root_source_file = b.path("examples/bench/main.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    bench_mod.link_libc = true;
+    bench_mod.addImport("phantom", phantom_mod);
+    const bench = b.addExecutable(.{ .name = "phantom-bench", .root_module = bench_mod });
+    b.installArtifact(bench);
+    const run_bench = b.addRunArtifact(bench);
+    run_bench.step.dependOn(b.getInstallStep());
+    b.step("run-bench", "Run the Phantom benchmark (args after --)").dependOn(&run_bench.step);
 
     // audio-sink example — opt-in. Built and run only via `zig build run-audio-sink`
     // so the default build does not compile or link the audio output module.
@@ -56,45 +93,10 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
     });
     audio_sink_mod.link_libc = true;
-    audio_sink_mod.addImport("audio", audio_mod);
-    const audio_sink = b.addExecutable(.{ .name = "cipher-audio-sink", .root_module = audio_sink_mod });
+    audio_sink_mod.addImport("phantom-audio", audio_mod);
+    const audio_sink = b.addExecutable(.{ .name = "phantom-audio-sink", .root_module = audio_sink_mod });
     const run_audio_sink = b.addRunArtifact(audio_sink);
     b.step("run-audio-sink", "Play a short tone through the audio sink (Pulse/ALSA; no-op without a server)").dependOn(&run_audio_sink.step);
-
-    const hello_mod = b.createModule(.{
-        .root_source_file = b.path("apps/hello.zig"),
-        .target = target,
-        .optimize = optimize,
-    });
-    hello_mod.link_libc = true;
-    hello_mod.addImport("cipher", cipher_mod);
-    const hello = b.addExecutable(.{
-        .name = "cipher-hello",
-        .root_module = hello_mod,
-    });
-    b.installArtifact(hello);
-    const run_hello = b.addRunArtifact(hello);
-    run_hello.step.dependOn(b.getInstallStep());
-    const run_hello_step = b.step("run-hello", "Run the cipher hello app (Esc quits)");
-    run_hello_step.dependOn(&run_hello.step);
-
-    // NOTE: the apps built on this framework (janus, nebula, nocturne, …)
-    // each live in their own repository and consume Cipher as a pinned
-    // dependency — this repo is the framework itself plus the hello example.
-
-    // cipher-bench — hillclimb-style benchmark scenes (examples/bench).
-    const bench_mod = b.createModule(.{
-        .root_source_file = b.path("examples/bench/main.zig"),
-        .target = target,
-        .optimize = optimize,
-    });
-    bench_mod.link_libc = true;
-    bench_mod.addImport("cipher", cipher_mod);
-    const bench = b.addExecutable(.{ .name = "cipher-bench", .root_module = bench_mod });
-    b.installArtifact(bench);
-    const run_bench = b.addRunArtifact(bench);
-    run_bench.step.dependOn(b.getInstallStep());
-    b.step("run-bench", "Run the cipher benchmark (args after --)").dependOn(&run_bench.step);
 
     // snapdiff — snapshot contract gate (software path is byte-deterministic).
     const snap_mod = b.createModule(.{
@@ -107,9 +109,9 @@ pub fn build(b: *std.Build) void {
     b.installArtifact(snap);
 
     const hello_for_snap = b.addRunArtifact(hello);
-    hello_for_snap.setEnvironmentVariable("CIPHER_FORCE_SOFTWARE", "1");
-    hello_for_snap.setEnvironmentVariable("CIPHER_DUMP_FRAME", ".zig-cache/snapshot-hello.ppm");
-    hello_for_snap.setEnvironmentVariable("CIPHER_MAX_FRAMES", "3");
+    hello_for_snap.setEnvironmentVariable("PHANTOM_FORCE_SOFTWARE", "1");
+    hello_for_snap.setEnvironmentVariable("PHANTOM_DUMP_FRAME", ".zig-cache/snapshot-hello.ppm");
+    hello_for_snap.setEnvironmentVariable("PHANTOM_MAX_FRAMES", "3");
     hello_for_snap.step.dependOn(b.getInstallStep());
 
     const snap_check = b.addRunArtifact(snap);
@@ -119,18 +121,21 @@ pub fn build(b: *std.Build) void {
     snap_check.step.dependOn(&hello_for_snap.step);
     b.step("snapshot", "Run the software-path snapshot gate against tests/golden/hello.sha256 (needs a Wayland session)").dependOn(&snap_check.step);
 
-    // cipher — the framework's command-line tool (scaffold/build/run/doctor).
-    const cipher_cli_mod = b.createModule(.{
-        .root_source_file = b.path("tools/cipher/main.zig"),
+    // phantom — the framework's command-line tool (scaffold/build/run/doctor).
+    const cli_mod = b.createModule(.{
+        .root_source_file = b.path("tools/phantom/main.zig"),
         .target = target,
         .optimize = optimize,
     });
-    cipher_cli_mod.link_libc = true;
-    const cipher_cli = b.addExecutable(.{ .name = "cipher", .root_module = cipher_cli_mod });
-    b.installArtifact(cipher_cli);
-    const run_cipher = b.addRunArtifact(cipher_cli);
-    b.step("run-cipher", "Run the cipher CLI (args after --)").dependOn(&run_cipher.step);
+    cli_mod.link_libc = true;
+    const cli = b.addExecutable(.{ .name = "phantom", .root_module = cli_mod });
+    b.installArtifact(cli);
+    const run_cli = b.addRunArtifact(cli);
+    b.step("run-phantom", "Run the phantom CLI (args after --)").dependOn(&run_cli.step);
 
+    // ------------------------------------------------------------------
+    // Gates
+    // ------------------------------------------------------------------
     const test_step = b.step("test", "Run all tests");
     const units = .{
         .{ "src/core/types.zig", "core_types" },
@@ -168,4 +173,20 @@ pub fn build(b: *std.Build) void {
         const run_tests = b.addRunArtifact(tests);
         test_step.dependOn(&run_tests.step);
     }
-}
+
+    // No legacy product name may survive in tracked files.
+    const name_gate = b.addSystemCommand(&.{ "sh", "tools/check-legacy-name.sh" });
+    b.step("check-name", "Fail if the retired product name appears in tracked files").dependOn(&name_gate.step);
+
+    // The compiled app must not reference Phantom: no dynamic NEEDED entry,
+    // no symbol, no checkout path. See tools/check-standalone.sh.
+    const standalone_gate = b.addSystemCommand(&.{ "sh", "tools/check-standalone.sh" });
+    standalone_gate.addFileArg(hello.getEmittedBin());
+    standalone_gate.addFileArg(bench.getEmittedBin());
+    standalone_gate.step.dependOn(b.getInstallStep());
+    b.step("check-standalone", "Prove built binaries depend only on system libraries, never on Phantom").dependOn(&standalone_gate.step);
+
+    const verify = b.step("verify", "Tests, name gate and standalone proof");
+    verify.dependOn(test_step);
+    verify.dependOn(&name_gate.step);
+    verify.dependOn(&standalone_gate.step);}

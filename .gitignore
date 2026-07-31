@@ -5,3 +5,5 @@ zig-out/
 *.a
 *.so
 check_*
+core
+core.*

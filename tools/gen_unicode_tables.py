@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate compact Unicode property ranges used by the Cipher text stack.
+"""Generate compact Unicode property ranges used by the Phantom text stack.
 
 Source of truth: Python's unicodedata (Unicode 16.0.0 on this machine).
 Emits `src/ui/text/unicode_tables.zig`; regenerate with this script when the

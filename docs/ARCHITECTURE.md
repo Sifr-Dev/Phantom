@@ -4,7 +4,8 @@
 
 | Module | Role |
 |---|---|
-| `src/root.zig` | App entry. Connects to Wayland, runs the frame loop, declares the demo UI (panel, labels, button), converts draw commands to GPU quads, presents. |
+| `src/surface.zig` | App entry proof. Connects to Wayland, runs the frame loop, declares the demo UI (panel, labels, button), converts draw commands to GPU quads, presents. |
+| `src/phantom.zig` | The public `phantom` module: re-exports the runtime, input, UI, widgets, GPU, Wayland and type layers. This is the only file an app imports by name. |
 | `src/os/linux/wayland/client.zig` | Handwritten Wayland wire client: Unix socket connect, 8-byte header framing (object id, size+opcode), SCM_RIGHTS fd passing, memfd + mmap wl_shm buffers, event decoder with fixed24.8, object id allocator. |
 | `src/gpu/vulkan/loader.zig` / `device.zig` | `dlopen("/usr/lib/libvulkan.so.1")` + `dlsym` function table; hand-written `extern struct` Vulkan types (layouts diffed against `/usr/include/vulkan/vulkan.h` with gcc offsetof — 114 checks, all match); instance/device/queue creation. |
 | `src/gpu/vulkan/frame.zig` | Offscreen graphics pipeline (fullscreen triangle, push-constant fragment shader) → `vkCmdCopyImageToBuffer` → host-visible buffer. Exact-pixel tested. |
@@ -15,6 +16,46 @@
 | `src/ui/text/atlas.zig` | Shelf-packed 1024×1024 R8 glyph atlas (texel (0,0) reserved white for solid rects), UTF-8 decode, measure, CPU drawText (source-over). |
 | `src/ui/layout.zig` | Flexbox subset: row/column, gap, padding, fixed/grow/fit, cross stretch. Two passes: measure (bottom-up) then arrange (top-down). |
 | `src/ui/ui.zig` | Immediate-mode UI over layout+atlas: `begin/panel/label/button/spacer/end`, emits `DrawCmd`s (rect/text). Button hit-testing uses rects persisted across the per-frame arena (`prev_rects`). |
+
+## Consuming Phantom
+
+Phantom is a **build-time dependency**, never a runtime or system dependency.
+
+```
+app build.zig.zon ──► b.dependency("phantom") ──► .module("phantom")
+                                                        │
+                                            compiled into the app
+                                                        │
+                                             zig-out/bin/<app>  (standalone)
+```
+
+1. `build.zig.zon` declares the package. Development points at a checkout with
+   `.path`; a release pins an archive with `.url` + `.hash`
+   (`zig fetch --save <url>` produces the hash). Nothing is auto-discovered.
+2. `build.zig` asks for the module and imports it:
+   `b.dependency("phantom", .{ .target = target, .optimize = optimize }).module("phantom")`,
+   then `app_mod.addImport("phantom", phantom)`.
+3. `src/phantom.zig` and its transitive sources are compiled into the app. The
+   bundled font and license arrive through the `resources` anonymous import.
+
+At runtime there is no Phantom tree to find: no `PHANTOM_HOME`, no
+`/usr/lib/phantom`, no CLI invocation, no framework service. The only runtime
+expectations are the system C loader, a Wayland session (`libwayland-client` is
+`dlopen`ed) and, for the GPU path, a Vulkan ICD (`libvulkan.so.1` is
+`dlopen`ed). The modules `phantom-term` and `phantom-audio` follow the same
+rule for the terminal and audio layers.
+
+### Proof, not assertion
+
+| gate | command | what it enforces |
+|---|---|---|
+| standalone binary | `zig build check-standalone` | `readelf -d` NEEDED entries are system libraries only; no dynamic `phantom`/framework symbol; no checkout path or installed-framework path in the stripped binary bytes; the hello app starts with `env -i` |
+| naming | `zig build check-name` | no tracked file (or filename) carries the retired product name |
+| all of it | `zig build verify` | tests + both gates |
+
+An `ldd` on the built app is the short version of the proof: `libc.so.6`,
+`libm.so.6` and the loader, nothing else. `docs/GETTING_STARTED.md` §5 shows
+the recorded output.
 
 ## Frame data flow (GPU path)
 
@@ -50,7 +91,7 @@ module. `Options.font_data` supplies borrowed embedded data;
 ### Snapshot gate
 
 Rendering regressions are caught by a deterministic software-shm snapshot:
-`CIPHER_FORCE_SOFTWARE=1 CIPHER_DUMP_FRAME=<frame.ppm> CIPHER_MAX_FRAMES=3`
+`PHANTOM_FORCE_SOFTWARE=1 PHANTOM_DUMP_FRAME=<frame.ppm> PHANTOM_MAX_FRAMES=3`
 produces a reference frame (same font, same machine ⇒ byte-identical hash
 across runs). `zig build snapshot` regenerates the frame and checks it
 against `tests/golden/hello.sha256` with `snapdiff check`; exit 0 = match.

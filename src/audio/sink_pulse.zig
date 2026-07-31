@@ -76,8 +76,8 @@ pub fn open(config: sink.Config) !sink.Sink {
     const new_fn: *const fn (?[*:0]const u8, [*:0]const u8, i32, ?[*:0]const u8, [*:0]const u8, ?*const pa_sample_spec, ?*const anyopaque, ?*const anyopaque, ?*i32) callconv(.c) ?*anyopaque = @ptrCast(new_sym);
     const ss = pa_sample_spec{ .format = paFormat(config.format), .rate = config.rate, .channels = config.channels };
     var err: i32 = 0;
-    const s = new_fn(null, "cipher", PA_STREAM_PLAYBACK, null, "playback", &ss, null, null, &err) orelse {
-        std.debug.print("cipher audio: pa_simple_new failed err={d}\n", .{err});
+    const s = new_fn(null, "phantom", PA_STREAM_PLAYBACK, null, "playback", &ss, null, null, &err) orelse {
+        std.debug.print("phantom audio: pa_simple_new failed err={d}\n", .{err});
         return error.ConnectFailed;
     };
     const ctx = try std.heap.page_allocator.create(PulseCtx);

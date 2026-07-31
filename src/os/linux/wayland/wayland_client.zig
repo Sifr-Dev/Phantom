@@ -1,4 +1,4 @@
-//! Wayland client for Cipher — dlopen'd libwayland-client + libxkbcommon.
+//! Wayland client for Phantom — dlopen'd libwayland-client + libxkbcommon.
 //! Minimal wrapper for exactly what the runtime needs; nothing else.
 //! The public surface mirrors the old wire-client facade so the runtime
 //! doesn't change shape:
@@ -390,7 +390,7 @@ pub const ShmBuffer = struct {
         const stride = width * 4;
         const size: usize = @intCast(stride * height);
 
-        const memfd_rc = std.os.linux.memfd_create("sifr-shm", 1); // MFD_CLOEXEC
+        const memfd_rc = std.os.linux.memfd_create("phantom-shm", 1); // MFD_CLOEXEC
         if (@as(i64, @bitCast(memfd_rc)) < 0) return Error.OutOfMemory;
         const fd: i32 = @intCast(memfd_rc);
         errdefer _ = std.os.linux.close(fd);
@@ -596,7 +596,7 @@ pub const Connection = struct {
 
     fn protocolError(self: *Connection) Error {
         const code = w.wl_display_get_error(self.display);
-        std.debug.print("cipher: wayland protocol error {d}\n", .{code});
+        std.debug.print("phantom: wayland protocol error {d}\n", .{code});
         return Error.ProtocolError;
     }
 
@@ -626,7 +626,7 @@ pub const Connection = struct {
     pub fn registerListener(self: *Connection, token: u32, listener: *const anyopaque) void {
         const proxy = self.proxyFromToken(token) orelse return;
         if (w.wl_proxy_add_listener(proxy, listener, @ptrCast(self)) != 0) {
-            std.debug.print("cipher: wl_proxy_add_listener failed for token {d}\n", .{token});
+            std.debug.print("phantom: wl_proxy_add_listener failed for token {d}\n", .{token});
         }
     }
 
@@ -1211,7 +1211,7 @@ fn dataSourceActionListener(data: ?*anyopaque, source: *wl_data_source, action: 
 fn reg(conn: *Connection, token: u32, listener: *const anyopaque) void {
     const proxy: *wl_proxy = @ptrCast(conn.proxyFromToken(token) orelse return);
     if (w.wl_proxy_add_listener(proxy, listener, @ptrCast(conn)) != 0) {
-        std.debug.print("cipher: wl_proxy_add_listener failed for token {d}\n", .{token});
+        std.debug.print("phantom: wl_proxy_add_listener failed for token {d}\n", .{token});
     }
 }
 

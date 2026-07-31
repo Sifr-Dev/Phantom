@@ -1,5 +1,5 @@
 //! Core types: generational handles, resource identity, and the
-//! dependency contract for the sifr framework.
+//! dependency contract for the Phantom framework.
 //!
 //! Zero third-party dependencies. All types are plain Zig.
 const std = @import("std");

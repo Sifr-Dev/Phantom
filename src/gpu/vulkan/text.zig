@@ -912,7 +912,7 @@ pub const GpuText = struct {
         };
         if (vk.vkBeginCommandBuffer(self.cmd, &begin_info) != d.VK_SUCCESS)
             return error.BeginCommandBufferFailed;
-        try self.recordCommand(vk, sc_image, swap.render_pass, sc_framebuffer, n_verts, std.c.getenv("CIPHER_DUMP_FRAME") != null, d.VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+        try self.recordCommand(vk, sc_image, swap.render_pass, sc_framebuffer, n_verts, std.c.getenv("PHANTOM_DUMP_FRAME") != null, d.VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
         if (vk.vkEndCommandBuffer(self.cmd) != d.VK_SUCCESS)
             return error.EndCommandBufferFailed;
 
@@ -933,7 +933,7 @@ pub const GpuText = struct {
         if (vk.vkQueueSubmit(dev.queue, 1, &submit_info, self.fence) != d.VK_SUCCESS)
             return error.QueueSubmitFailed;
 
-        if (std.c.getenv("CIPHER_DUMP_FRAME") != null) {
+        if (std.c.getenv("PHANTOM_DUMP_FRAME") != null) {
             if (vk.vkWaitForFences(dev_handle, 1, @ptrCast(&self.fence), d.VK_TRUE, std.math.maxInt(u64)) != d.VK_SUCCESS)
                 return error.WaitFenceFailed;
         }

@@ -1,4 +1,4 @@
-//! `cipher doctor` — is this machine able to run cipher apps?
+//! `phantom doctor` — is this machine able to run phantom apps?
 //! Checks zig, the Wayland session, the dlopen'd runtime libs, a Vulkan
 //! instance with at least one physical device, and a usable font.
 //! Exit 0 only when every hard check passes.
@@ -50,7 +50,7 @@ pub const Report = struct {
 
 pub fn run(alloc: std.mem.Allocator) !u8 {
     var rep = Report{};
-    std.debug.print("cipher doctor — is this machine ready for cipher apps?\n\n", .{});
+    std.debug.print("phantom doctor — is this machine ready for phantom apps?\n\n", .{});
 
     // 1. zig
     var zig_buf: [512]u8 = undefined;
@@ -60,7 +60,7 @@ pub fn run(alloc: std.mem.Allocator) !u8 {
         if (std.mem.startsWith(u8, v, "0.17.")) {
             ok("zig {s}", .{v});
         } else {
-            warn("zig {s} (cipher is built and tested against 0.17.x)", .{v});
+            warn("zig {s} (phantom is built and tested against 0.17.x)", .{v});
         }
     } else {
         fail("zig not found on PATH (or in $ZIG)", .{});
@@ -91,7 +91,7 @@ pub fn run(alloc: std.mem.Allocator) !u8 {
     // 4. Vulkan: instance + at least one physical device
     rep = checkVulkan(rep);
 
-    // 5. A font cipher apps can use
+    // 5. A font phantom apps can use
     const font_candidates = [_][]const u8{
         "/usr/share/fonts/TTF/JetBrainsMonoNerdFontMono-Regular.ttf",
         "/usr/share/fonts/TTF/JetBrainsMono-Regular.ttf",
@@ -115,10 +115,10 @@ pub fn run(alloc: std.mem.Allocator) !u8 {
 
     std.debug.print("\n", .{});
     if (rep.hard_failures == 0) {
-        std.debug.print("cipher doctor: OK — this machine can build and run cipher apps.\n", .{});
+        std.debug.print("phantom doctor: OK — this machine can build and run phantom apps.\n", .{});
         return 0;
     }
-    std.debug.print("cipher doctor: {d} hard problem(s) ({d} warning(s)):\n", .{ rep.hard_failures, rep.warnings });
+    std.debug.print("phantom doctor: {d} hard problem(s) ({d} warning(s)):\n", .{ rep.hard_failures, rep.warnings });
     std.debug.print("hints:\n", .{});
     std.debug.print("  arch:    pacman -S vulkan-icd-loader vulkan-swrast  # software ICD (llvmpipe)\n", .{});
     std.debug.print("           pacman -S vulkan-radeon / vulkan-intel / nvidia-utils   # your driver\n", .{});
@@ -184,13 +184,13 @@ fn checkVulkan(rep_in: Report) Report {
         return rep;
     }
 
-    const app_name: [*c]const u8 = "cipher-doctor";
+    const app_name: [*c]const u8 = "phantom-doctor";
     const app = VkApplicationInfo{
         .sType = VK_STRUCTURE_TYPE_APPLICATION_INFO,
         .pNext = null,
         .pApplicationName = app_name,
         .applicationVersion = 0x00010000,
-        .pEngineName = "cipher",
+        .pEngineName = "phantom",
         .engineVersion = 0x00010000,
         .apiVersion = 0x00400000, // Vulkan 1.0
     };
@@ -243,7 +243,7 @@ fn checkVulkan(rep_in: Report) Report {
     if (wayland_surface) {
         ok("vulkan: {d} device(s), VK_KHR_wayland_surface present (WSI path; wl_shm fallback also available)", .{dev_count});
     } else {
-        warn("vulkan: {d} device(s), but VK_KHR_wayland_surface missing — WSI present unavailable; cipher falls back to software-shm (slower)", .{dev_count});
+        warn("vulkan: {d} device(s), but VK_KHR_wayland_surface missing — WSI present unavailable; phantom falls back to software-shm (slower)", .{dev_count});
         rep.warnings += 1;
     }
     return rep;
