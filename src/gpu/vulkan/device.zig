@@ -1151,9 +1151,9 @@ pub fn createDevice(vulkan: *Vulkan, out: *Device) !void {
     const app_info = VkApplicationInfo{
         .sType = VK_STRUCTURE_TYPE_APPLICATION_INFO,
         .pNext = null,
-        .pApplicationName = &"sifr"[0],
+        .pApplicationName = &"phantom"[0],
         .applicationVersion = 1,
-        .pEngineName = &"sifr"[0],
+        .pEngineName = &"phantom"[0],
         .engineVersion = 1,
         .apiVersion = VK_API_VERSION_1_0,
     };
@@ -1258,12 +1258,12 @@ pub fn createDevice(vulkan: *Vulkan, out: *Device) !void {
     var dext_got: u32 = dext_total;
     const enum_rc = vulkan.vkEnumerateDeviceExtensionProperties(physical, null, &dext_got, dext_props.ptr);
     if (enum_rc == VK_SUCCESS) {
-        if (std.c.getenv("CIPHER_DEBUG_VKEXT") != null) {
-            std.debug.print("cipher: device extensions enumerated: {d}\n", .{dext_got});
+        if (std.c.getenv("PHANTOM_DEBUG_VKEXT") != null) {
+            std.debug.print("phantom: device extensions enumerated: {d}\n", .{dext_got});
             var di: u32 = 0;
             while (di < dext_got) : (di += 1) {
                 const nm: [*:0]const u8 = @ptrCast(&dext_props[di].extensionName);
-                std.debug.print("cipher: dext[{d}]={s}\n", .{ di, std.mem.span(nm) });
+                std.debug.print("phantom: dext[{d}]={s}\n", .{ di, std.mem.span(nm) });
             }
         }
         for (dext_props[0..dext_got]) |*p| {
@@ -1273,7 +1273,7 @@ pub fn createDevice(vulkan: *Vulkan, out: *Device) !void {
             }
         }
     } else {
-        std.debug.print("cipher: vkEnumerateDeviceExtensionProperties failed with {d} (dext_got={d})\n", .{ enum_rc, dext_got });
+        std.debug.print("phantom: vkEnumerateDeviceExtensionProperties failed with {d} (dext_got={d})\n", .{ enum_rc, dext_got });
     }
     const dext_ptr: ?**const u8 = if (dext_count > 0) @ptrCast(&device_extensions) else null;
 
