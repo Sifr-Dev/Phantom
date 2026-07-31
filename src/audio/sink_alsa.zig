@@ -98,7 +98,7 @@ pub fn open(config: sink.Config) !sink.Sink {
     var pcm: ?*anyopaque = null;
     const rc = open_fn(&pcm, "default", SND_PCM_STREAM_PLAYBACK, 0);
     if (rc < 0 or pcm == null) {
-        std.debug.print("cipher audio: snd_pcm_open failed rc={d}\n", .{rc});
+        std.debug.print("phantom audio: snd_pcm_open failed rc={d}\n", .{rc});
         return error.ConnectFailed;
     }
     const cfn: *const fn (*anyopaque) callconv(.c) i32 = @ptrCast(close_sym);
@@ -106,7 +106,7 @@ pub fn open(config: sink.Config) !sink.Sink {
 
     const sp = setparams_fn(pcm.?, alsaFormat(config.format), SND_PCM_ACCESS_RW_INTERLEAVED, config.channels, config.rate, 0, 100000);
     if (sp < 0) {
-        std.debug.print("cipher audio: snd_pcm_set_params failed rc={d}\n", .{sp});
+        std.debug.print("phantom audio: snd_pcm_set_params failed rc={d}\n", .{sp});
         return error.UnsupportedConfig;
     }
 

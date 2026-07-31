@@ -1,4 +1,4 @@
-![SIFR identity V2 — the cipher disk at shift zero](.github/assets/readme-header-dark.png)
+![SIFR identity V2 — the phantom disk at shift zero](.github/assets/readme-header-dark.png)
 
 # Reference applications and what Phantom is not
 

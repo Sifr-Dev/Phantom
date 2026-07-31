@@ -10,7 +10,7 @@ pub const THEME_FG: u32 = 0xFFC8C8C8;
 pub const THEME_BG: u32 = 0xFF0A0D13;
 pub const CURSOR_COLOR: u32 = 0xFF659EFF;
 
-/// A runtime-switchable terminal theme (cipherterm cycles these with `t`).
+/// A runtime-switchable terminal theme (phantomterm cycles these with `t`).
 pub const Theme = struct {
     name: []const u8,
     fg: u32,
