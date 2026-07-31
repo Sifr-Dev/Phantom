@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the "Apps built on Cipher" index from apps/manifest.json.
+"""Generate the "Apps built on Phantom" index from apps/manifest.json.
 
 The table is written between BEGIN/END markers in README.md so it cannot drift
 from the manifest. Run after adding an app to the manifest:
@@ -20,13 +20,13 @@ END = "<!-- END GENERATED APP INDEX -->"
 def render(data):
     lines = [
         BEGIN,
-        "| App | Purpose | Status | Repository | Cipher |",
+        "| App | Purpose | Status | Repository | Phantom |",
         "| --- | --- | --- | --- | --- |",
     ]
     for app in data["apps"]:
         lines.append(
             f"| [{app['name']}]({app['repo']}) | {app['purpose']} | "
-            f"{app['status']} | {app['repo']} | {app['cipher_version']} |"
+            f"{app['status']} | {app['repo']} | {app['phantom_version']} |"
         )
     lines.append(END)
     return "\n".join(lines)

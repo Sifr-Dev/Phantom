@@ -12,7 +12,7 @@ Two layers:
    (`rect` with color, `text` run). Widget hit-testing reads rects persisted
    from the previous frame (`prev_rects`), since the arena is reset each frame.
 
-Rendering: `buildQuads()` in `root.zig` maps rects to quads sampling the
+Rendering: `buildQuads()` in `surface.zig` maps rects to quads sampling the
 reserved white atlas texel (0,0) (coverage 1 → solid vertex color) and text
 runs to per-glyph quads; one `vkCmdDraw` renders all quads through the text
 pipeline (per-vertex RGBA color), then the frame is copied to wl_shm.
