@@ -171,7 +171,9 @@ There is no Phantom library, path or symbol in that list — the framework is in
 the executable. `zig build check-standalone` enforces it: system `NEEDED`
 entries only, no framework dynamic symbol, no checkout path in the stripped
 bytes, and the hello app starts under `env -i` with no `PHANTOM_*` variable
-and no installed tree.
+and no installed tree. `zig build consumer` applies the same proof to
+`tests/consumer/`, a separate project that depends on Phantom only through
+`build.zig.zon`.
 
 On the tested Linux x86_64 configuration, the dynamic dependencies are the
 system C library and ELF loader; there is no separately installed Phantom,

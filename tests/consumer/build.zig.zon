@@ -1,0 +1,18 @@
+.{
+    .name = .phantom_consumer,
+    .version = "0.1.0",
+    .fingerprint = 0x2346f8c51a2b3c4d,
+    .minimum_zig_version = "0.17.1",
+    .dependencies = .{
+        // Development form: a local Phantom checkout. A release would pin an
+        // archive instead:
+        //   .phantom = .{ .url = "https://…/phantom-0.2.0.tar.gz", .hash = 0x… }
+        .phantom = .{ .path = "../.." },
+    },
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "src",
+        "README.md",
+    },
+}

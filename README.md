@@ -104,8 +104,11 @@ app_mod.addImport("phantom", phantom);
 ```
 
 The resulting executable contains the framework, the text engine and the
-bundled font. `tools/check-standalone.sh` fails the build if a binary
-references a Phantom path, a Phantom shared object or a framework symbol.
+bundled font. `tests/consumer/` is a complete project built exactly this way;
+`zig build consumer` builds it, runs it headless, and proves with `ldd` that it
+depends only on the system C runtime. `tools/check-standalone.sh` fails the
+build if a binary references a Phantom path, a Phantom shared object or a
+framework symbol.
 
 ## Verification
 
@@ -133,12 +136,13 @@ See `.github/workflows/ci.yml`.
 Dependency and naming proof:
 
 ```sh
-zig build verify          # tests + check-name + check-standalone
+zig build verify          # tests + check-name + check-standalone + consumer
 ```
 
-`verify` runs the unit suites, fails if the retired product name survives, and
-checks that built binaries link system libraries only. Recorded `ldd` output
-and the exact checks are in `docs/GETTING_STARTED.md` §5 and
+`verify` runs the unit suites, fails if the retired product name survives,
+checks that built binaries link system libraries only, and builds/runs the
+out-of-tree consumer project in `tests/consumer/`. Recorded `ldd` output and
+the exact checks are in `docs/GETTING_STARTED.md` §5 and
 `docs/ARCHITECTURE.md` (Consuming Phantom).
 
 ## Architecture

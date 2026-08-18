@@ -43,6 +43,9 @@ jobs:
       - name: Standalone proof (system libraries only, no Phantom at runtime)
         run: zig build check-standalone
 
+      - name: Out-of-tree consumer project (build.zig.zon dependency only)
+        run: zig build consumer
+
   software-vulkan:
     runs-on: ubuntu-24.04
     steps:
@@ -69,3 +72,12 @@ jobs:
           export VK_ICD_FILENAMES="$(find /usr/share/vulkan/icd.d -name 'lvp_icd*.json' -print -quit)"
           test -n "$VK_ICD_FILENAMES"
           zig build test
+
+      - name: Consumer project and standalone proof on lavapipe
+        env:
+          PHANTOM_SKIP_PERF_GATE: "1"
+          LIBGL_ALWAYS_SOFTWARE: "1"
+        run: |
+          export VK_ICD_FILENAMES="$(find /usr/share/vulkan/icd.d -name 'lvp_icd*.json' -print -quit)"
+          test -n "$VK_ICD_FILENAMES"
+          zig build check-name check-standalone consumer
