@@ -49,9 +49,10 @@ rule for the terminal and audio layers.
 
 | gate | command | what it enforces |
 |---|---|---|
+| consumer project | `zig build consumer` | `tests/consumer/` resolves Phantom only from `build.zig.zon`, builds, and runs headless |
 | standalone binary | `zig build check-standalone` | `readelf -d` NEEDED entries are system libraries only; no dynamic `phantom`/framework symbol; no checkout path or installed-framework path in the stripped binary bytes; the hello app starts with `env -i` |
 | naming | `zig build check-name` | no tracked file (or filename) carries the retired product name |
-| all of it | `zig build verify` | tests + both gates |
+| all of it | `zig build verify` | tests + all three gates |
 
 An `ldd` on the built app is the short version of the proof: `libc.so.6`,
 `libm.so.6` and the loader, nothing else. `docs/GETTING_STARTED.md` §5 shows
