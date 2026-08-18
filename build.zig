@@ -186,7 +186,32 @@ pub fn build(b: *std.Build) void {
     standalone_gate.step.dependOn(b.getInstallStep());
     b.step("check-standalone", "Prove built binaries depend only on system libraries, never on Phantom").dependOn(&standalone_gate.step);
 
-    const verify = b.step("verify", "Tests, name gate and standalone proof");
+    // tests/consumer — a separate project whose only link to Phantom is
+    // build.zig.zon. It is the executable proof of the dependency model:
+    // build it with the same Zig, run it headless, and verify the binary is
+    // standalone. Nothing here installs or locates Phantom.
+    const consumer_build = b.addSystemCommand(&.{ "zig", "build", "-Doptimize=ReleaseSafe" });
+    consumer_build.setCwd(b.path("tests/consumer"));
+    consumer_build.has_side_effects = true;
+    const consumer_bin = b.path("tests/consumer/zig-out/bin/phantom-consumer");
+
+    const consumer_run = b.addSystemCommand(&.{ "sh", "tools/run-consumer.sh" });
+    consumer_run.addFileArg(consumer_bin);
+    consumer_run.step.dependOn(&consumer_build.step);
+
+    const consumer_gate = b.addSystemCommand(&.{ "sh", "tools/check-standalone.sh" });
+    consumer_gate.addFileArg(consumer_bin);
+    consumer_gate.step.dependOn(&consumer_build.step);
+
+    const consumer_step = b.step("consumer", "Build, run and verify the out-of-tree consumer project (tests/consumer)");
+    consumer_step.dependOn(&consumer_build.step);
+    consumer_step.dependOn(&consumer_run.step);
+    consumer_step.dependOn(&consumer_gate.step);
+
+    const verify = b.step("verify", "Tests, name gate, standalone proof and consumer project");
     verify.dependOn(test_step);
     verify.dependOn(&name_gate.step);
-    verify.dependOn(&standalone_gate.step);}
+    verify.dependOn(&standalone_gate.step);
+    verify.dependOn(&consumer_gate.step);
+    verify.dependOn(&consumer_run.step);
+}
