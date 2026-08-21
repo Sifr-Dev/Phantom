@@ -10,6 +10,12 @@ A zero-dependency, Vulkan-native Linux application framework written from scratc
   <img alt="Linux x86_64" src="https://img.shields.io/badge/LINUX-x86__64-58a6ff?logo=linux&logoColor=white">
 </p>
 
+<p>
+  <a href="README.ar.md"><img alt="Negative" src="assets/negative-mark.svg" width="34" height="34"></a>
+  <br>
+  <sub><strong>Negative</strong> · portfolio mark · <a href="README.ar.md">العربية</a> · <strong>English</strong></sub>
+</p>
+
 > Repository: `https://github.com/Sifr-Dev/Phantom`. Package `.phantom`, modules
 > `phantom` / `phantom-term` / `phantom-audio`, CLI binary `phantom`. Phantom is a
 > build-time dependency only — an app that uses it is one standalone binary and
