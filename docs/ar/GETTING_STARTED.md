@@ -35,14 +35,14 @@ Linux مع Zig 0.17.1 (Arch، مدير التركيبات Wayland باسم `umbr
 ```sh
 git clone https://github.com/Sifr-Dev/Phantom.git Phantom
 cd Phantom
-zig build          # ينتج zig-out/bin/{phantom-surface,phantom-hello,phantom}
+zig build          # builds zig-out/bin/{phantom-surface,phantom-hello,phantom}
 ```
 
 `phantom` هي أداة سطر أوامر الإطار:
 
 ```sh
 ./zig-out/bin/phantom version    # phantom 0.2.0 (zig >= 0.17.1)
-./zig-out/bin/phantom doctor     # يفحص هذا الجهاز ويطبع ما هو ناقص
+./zig-out/bin/phantom doctor     # checks this machine, prints what's missing
 ```
 
 أداة سطر الأوامر راحة للمطوّر: توليد القوالب، وتغليف `zig build`/`zig build run`،
@@ -70,10 +70,10 @@ cd /wherever/you/keep/projects
 مصدر الاعتمادية صريح — الأداة لا تبحث عن إطار عمل أبدًا:
 
 ```sh
-# للتطوير: نسخة عمل محلية (مسار نسبي أو مطلق)
+# development: a local checkout (relative or absolute path)
 phantom new my-app --path ../Phantom
 
-# لإصدار: أرشيف مثبّت؛ zig fetch --save <url> يطبع البصمة
+# release: a pinned archive; `zig fetch --save <url>` prints the hash
 phantom new my-app --url https://example.com/phantom-0.2.0.tar.gz --hash 0x…
 ```
 
@@ -109,7 +109,7 @@ zig build run
 
 ```sh
 PHANTOM_MAX_FRAMES=2 zig-out/bin/my-app
-# phantom: WAYLAND_PROTOCOL_OK frames=2   → خروج 0
+# phantom: WAYLAND_PROTOCOL_OK frames=2   → exit 0
 PHANTOM_DUMP_FRAME=/tmp/frame.ppm PHANTOM_MAX_FRAMES=5 zig-out/bin/my-app
 ```
 
@@ -120,10 +120,10 @@ PHANTOM_DUMP_FRAME=/tmp/frame.ppm PHANTOM_MAX_FRAMES=5 zig-out/bin/my-app
 ```zig
 pub const App = struct {
     pub fn onEvent(self: *App, rt: *phantom.runtime.Runtime, ev: phantom.input.Event) void {
-        // المفاتيح، العجلة، الفأرة، تغيير الحجم، اللصق، الإغلاق، التركيز
+        // keys, wheel, mouse, resize, paste, close, focus
     }
     pub fn onFrame(self: *App, rt: *phantom.runtime.Runtime) !void {
-        const u = rt.ui() orelse return;   // خدمات واجهة الإطار (فورية الوضع)
+        const u = rt.ui() orelse return;   // framework UI services (immediate-mode)
         try u.panel(.{ .fixed = 460 }, .{ .fixed = 170 }, 16, 12);
         try u.label("hello", phantom.ui.COLOR_TEXT);
         try u.label("…", phantom.ui.COLOR_TEXT_DIM);
