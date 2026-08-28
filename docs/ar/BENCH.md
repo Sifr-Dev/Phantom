@@ -97,12 +97,12 @@ RTX 4060 (Vulkan/WSI). لذلك:
 ## كيف تعيد الإنتاج
 
 ```sh
-# phantom (هذا المستودع): لكل مشهد، ثلاث تكرارات من 300 إطار مقيس
+# phantom (this repo): per scene, three repeats of 300 measured frames
 zig build -Doptimize=ReleaseFast
 PHANTOM_FRAME_TIMING=1 ./zig-out/bin/phantom-bench --scene text
 PHANTOM_FRAME_TIMING=1 ./zig-out/bin/phantom-bench --scene boxes
 PHANTOM_FRAME_TIMING=1 ./zig-out/bin/phantom-bench --scene dashboard
-# nanoui (نسخة justrach/nanoui @ dd37daa، بلا تعديل):
+# nanoui (clone of justrach/nanoui @ dd37daa, unmodified):
 cd hillclimb && zig build run -- --scene text,boxes,dashboard --only nanoui
 ```
 

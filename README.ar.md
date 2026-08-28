@@ -95,9 +95,9 @@ Wayland، وارتباطات Vulkan، ومحلّل خطوط TrueType، والم�
 ```sh
 git clone https://github.com/Sifr-Dev/Phantom.git Phantom
 cd Phantom
-zig build                      # ينتج zig-out/bin/{phantom-surface,phantom-hello,phantom}
-zig build test                 # اختبارات الوحدات والتكامل
-./zig-out/bin/phantom doctor   # يفحص Zig وWayland وVulkan والخطوط
+zig build                      # zig-out/bin/{phantom-surface,phantom-hello,phantom}
+zig build test                 # unit and integration tests
+./zig-out/bin/phantom doctor   # Zig + Wayland + Vulkan + fonts
 ```
 
 بعد البناء يمكنك توليد تطبيق جديد يعتمد على نسخة العمل هذه:
@@ -105,7 +105,7 @@ zig build test                 # اختبارات الوحدات والتكام�
 ```sh
 cd ..
 ./Phantom/zig-out/bin/phantom new my-app --path ./Phantom
-cd my-app && zig build run     # نافذة؛ مفتاح Esc يغلقها
+cd my-app && zig build run     # a window; Esc quits
 ```
 
 يطلب `phantom new` مصدر اعتمادية صريحًا: `--path <checkout>` للتطوير، أو
@@ -118,20 +118,30 @@ cd my-app && zig build run     # نافذة؛ مفتاح Esc يغلقها
 ## البدء السريع
 
 ```sh
-zig build                      # بناء الإطار والأدوات والأمثلة
-zig build run-hello            # نافذة بها جولة كاملة في عناصر الواجهة؛ Esc للخروج
-zig build run                  # إثبات سطح العرض (surface) مع واجهة تجريبية
-zig build test                 # 160 اختبارًا موزّعة على 20 ملف اختبار
-./zig-out/bin/phantom doctor   # التحقق من متطلبات الجهاز
+zig build
+zig build run-hello
+zig build run
+zig build test
+./zig-out/bin/phantom doctor
+```
+
+```text
+zig build                      بناء الإطار والأدوات والأمثلة
+zig build run-hello            نافذة بها جولة كاملة في عناصر الواجهة؛ Esc للخروج
+zig build run                  إثبات سطح العرض (surface) مع واجهة تجريبية
+zig build test                 160 اختبارًا موزّعة على 20 ملف اختبار
+./zig-out/bin/phantom doctor   التحقق من متطلبات الجهاز
 ```
 
 فحص بلا نافذة (مناسب لـ CI):
 
 ```sh
 PHANTOM_MAX_FRAMES=2 ./zig-out/bin/phantom-hello
-# phantom: WAYLAND_PROTOCOL_OK frames=2   → رمز الخروج 0
+# phantom: WAYLAND_PROTOCOL_OK frames=2   → exit 0
 PHANTOM_DUMP_FRAME=/tmp/frame.ppm PHANTOM_MAX_FRAMES=5 ./zig-out/bin/phantom-hello
 ```
+
+السطر المعلَّق هو خرج `phantom-hello` المتوقّع: `WAYLAND_PROTOCOL_OK` ورمز خروج 0.
 
 ## الاستخدام داخل مشروع
 
@@ -140,9 +150,9 @@ PHANTOM_DUMP_FRAME=/tmp/frame.ppm PHANTOM_MAX_FRAMES=5 ./zig-out/bin/phantom-hel
 ```zig
 // build.zig.zon
 .dependencies = .{
-    // للتطوير: نسخة عمل محلية
+    // development: a local checkout
     .phantom = .{ .path = "../Phantom" },
-    // لإصدار: أرشيف مثبّت (zig fetch --save <url> يطبع البصمة)
+    // release: a pinned archive (zig fetch --save <url> prints the hash)
     // .phantom = .{ .url = "https://…/phantom-0.2.0.tar.gz", .hash = 0x… },
 },
 ```
@@ -172,7 +182,7 @@ pub const App = struct {
     pub fn onEvent(self: *App, rt: *phantom.runtime.Runtime, ev: phantom.input.Event) void {
         _ = self;
         _ = rt;
-        _ = ev; // لوحة المفاتيح، العجلة، الفأرة، تغيير الحجم، اللصق، الإغلاق، التركيز
+        _ = ev; // keys, wheel, mouse, resize, paste, close, focus
     }
 
     pub fn onFrame(self: *App, rt: *phantom.runtime.Runtime) !void {
@@ -215,10 +225,15 @@ pub fn main(init: std.process.Init.Minimal) !void {
 try u.begin(w, h, mouse_x, mouse_y, mouse_down, mouse_pressed, scale);
 try u.panel(width, height, padding, gap);   // .fixed / .grow / .fit
 try u.label("text", phantom.ui.COLOR_TEXT);
-if (try u.button("Press")) { … }            // تعيد true عند النقر
+if (try u.button("Press")) { … }
 try u.spacer(8);
 u.endPanel();
-try u.end();                                // يشغّل التخطيط ويصدر أوامر الرسم
+try u.end();
+```
+
+```text
+if (try u.button("Press")) { … }            تعيد true عند النقر
+try u.end();                                يشغّل التخطيط ويصدر أوامر الرسم
 ```
 
 ### عناصر الواجهة: `phantom.widgets`
@@ -349,7 +364,7 @@ zig build -Doptimize=ReleaseFast
 ### إثبات الاعتمادية والتسمية
 
 ```sh
-zig build verify          # الاختبارات + check-name + check-standalone + consumer
+zig build verify          # tests + check-name + check-standalone + consumer
 ```
 
 يشغّل `verify` مجموعات الاختبار، ويفشل إذا بقي اسم المنتج المتقاعد، ويتحقق من أن
@@ -439,12 +454,12 @@ RTX 4060 Laptop، Wayland (umbriel)، Zig 0.17.1، Linux؛ نافذة hello من
 
 ## التوثيق
 
-- العربية: [`docs/ar/GETTING_STARTED.ar.md`](docs/ar/GETTING_STARTED.ar.md)،
-  [`docs/ar/ARCHITECTURE.ar.md`](docs/ar/ARCHITECTURE.ar.md)،
-  [`docs/ar/INTERNALS.ar.md`](docs/ar/INTERNALS.ar.md)،
-  [`docs/ar/BENCH.ar.md`](docs/ar/BENCH.ar.md)،
-  [`docs/ar/LANDSCAPE.ar.md`](docs/ar/LANDSCAPE.ar.md)،
-  [`docs/ar/REFERENCE_APPS.ar.md`](docs/ar/REFERENCE_APPS.ar.md)،
+- العربية: [`docs/ar/GETTING_STARTED.md`](docs/ar/GETTING_STARTED.md)،
+  [`docs/ar/ARCHITECTURE.md`](docs/ar/ARCHITECTURE.md)،
+  [`docs/ar/INTERNALS.md`](docs/ar/INTERNALS.md)،
+  [`docs/ar/BENCH.md`](docs/ar/BENCH.md)،
+  [`docs/ar/LANDSCAPE.md`](docs/ar/LANDSCAPE.md)،
+  [`docs/ar/REFERENCE_APPS.md`](docs/ar/REFERENCE_APPS.md)،
   [`docs/ar/decision-records/`](docs/ar/decision-records/).
 - English (المصدر المعتمد): [`docs/GETTING_STARTED.md`](docs/GETTING_STARTED.md)،
   [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)، [`docs/INTERNALS.md`](docs/INTERNALS.md)،
