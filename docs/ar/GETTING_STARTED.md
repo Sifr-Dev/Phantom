@@ -50,7 +50,7 @@ zig build          # builds zig-out/bin/{phantom-surface,phantom-hello,phantom}
 
 مخرجات doctor المتوقّعة على جهاز جاهز (كل العلامات ✓ يعني خروجًا بالرمز 0):
 
-```
+```text
   ✓ zig 0.17.1
   ✓ wayland session
   ✓ libwayland-client
@@ -79,7 +79,7 @@ phantom new my-app --url https://example.com/phantom-0.2.0.tar.gz --hash 0x…
 
 المخرجات:
 
-```
+```text
 created my-app/ — an app that already runs.
 
   cd my-app
@@ -159,7 +159,7 @@ readelf -d zig-out/bin/my-app
 
 مسجّل على هذا الجهاز لـ `phantom-hello` التابع للإطار (Debug):
 
-```
+```console
 $ ldd zig-out/bin/phantom-hello
 	linux-vdso.so.1 (0x00007f56f0c05000)
 	libc.so.6 => /usr/lib/libc.so.6 (0x00007f56f0800000)
