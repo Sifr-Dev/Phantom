@@ -27,7 +27,7 @@
 
 Phantom **اعتمادية وقت بناء**، وليست أبدًا اعتمادية وقت تشغيل أو اعتمادية نظام.
 
-```
+```text
 app build.zig.zon ──► b.dependency("phantom") ──► .module("phantom")
                                                         │
                                             يُترجم داخل التطبيق
