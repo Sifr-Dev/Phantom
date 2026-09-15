@@ -1513,10 +1513,10 @@ test "invalid explicit font data is rejected" {
     try std.testing.expectError(error.NotSfnt, atlas_mod.TextAtlas.init(std.testing.allocator, "not a font", 20));
 }
 test "uriListToPaths decodes file:// URIs and percent escapes" {
-    const data = "# comment\nfile:///home/sifr/My%20Music/song.flac\nfile:///tmp/a%2Bb.flac\nhttps://example.com/x\n";
+    const data = "# comment\nfile:///home/user/My%20Music/song.flac\nfile:///tmp/a%2Bb.flac\nhttps://example.com/x\n";
     const out = try uriListToPaths(std.testing.allocator, data);
     defer std.testing.allocator.free(out);
-    try std.testing.expectEqualStrings("/home/sifr/My Music/song.flac\n/tmp/a+b.flac\nhttps://example.com/x\n", out);
+    try std.testing.expectEqualStrings("/home/user/My Music/song.flac\n/tmp/a+b.flac\nhttps://example.com/x\n", out);
     std.debug.print("URILIST_OK\n", .{});
 }
 
