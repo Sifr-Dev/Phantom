@@ -467,8 +467,12 @@ pub const Runtime = struct {
         const compositor_g = self.conn.findGlobal("wl_compositor") orelse return error.NoCompositor;
         const shm_g = self.conn.findGlobal("wl_shm") orelse return error.NoShm;
         const wm_base_g = self.conn.findGlobal("xdg_wm_base") orelse return error.NoWmBase;
-        const seat_g = self.conn.findGlobal("wl_seat") orelse return error.NoSeat;
-        const dm_g = self.conn.findGlobal("wl_data_device_manager") orelse return error.NoDataDeviceManager;
+        // Input and clipboard globals are optional. Headless compositors
+        // (weston --backend=headless, CI runners, kiosk shells) may expose no
+        // wl_seat at all, and a compositor may omit wl_data_device_manager.
+        // The window, GPU path and rendering must still work there.
+        const seat_g = self.conn.findGlobal("wl_seat");
+        const dm_g = self.conn.findGlobal("wl_data_device_manager");
         const output_g = self.conn.findGlobal("wl_output");
         const output_v: u32 = if (output_g) |og| og.version else 1;
         _ = output_v;
@@ -477,8 +481,10 @@ pub const Runtime = struct {
         self.g_compositor = compositor_g.name;
         self.g_shm = shm_g.name;
         self.g_wm_base = wm_base_g.name;
-        self.g_seat = seat_g.name;
-        self.g_dm = dm_g.name;
+        self.g_seat = if (seat_g) |s| s.name else 0;
+        self.g_dm = if (dm_g) |d| d.name else 0;
+        if (seat_g == null) std.debug.print("phantom: no wl_seat advertised; keyboard, pointer and IME are disabled\n", .{});
+        if (dm_g == null) std.debug.print("phantom: no wl_data_device_manager; clipboard is disabled\n", .{});
 
         // Bind globals.
         const debug_globals = std.c.getenv("PHANTOM_DEBUG_GLOBALS") != null;
@@ -496,9 +502,13 @@ pub const Runtime = struct {
         wayland.listenShm(self.conn, self.ids.shm.?);
         self.ids.wm_base = try self.conn.bindGlobal("xdg_wm_base", &wayland.xdg_wm_base_interface, @min(wm_base_g.version, 6));
         wayland.listenWmBase(self.conn, self.ids.wm_base.?);
-        self.ids.seat = try self.conn.bindGlobal("wl_seat", &wayland.wl_seat_interface, @min(seat_g.version, 5));
-        wayland.listenSeat(self.conn, self.ids.seat.?);
-        self.ids.linux_dmabuf = try self.conn.bindGlobal("wl_data_device_manager", &wayland.wl_data_device_manager_interface, @min(dm_g.version, 3));
+        if (seat_g) |sg| {
+            self.ids.seat = try self.conn.bindGlobal("wl_seat", &wayland.wl_seat_interface, @min(sg.version, 5));
+            wayland.listenSeat(self.conn, self.ids.seat.?);
+        }
+        if (dm_g) |dg| {
+            self.ids.linux_dmabuf = try self.conn.bindGlobal("wl_data_device_manager", &wayland.wl_data_device_manager_interface, @min(dg.version, 3));
+        }
 
         // Surface + xdg shell.
         // Surface + xdg shell.
@@ -625,7 +635,7 @@ pub const Runtime = struct {
 
         // Bind after the initial configure sequence. Keyboard editing remains
         // available when a compositor does not advertise text-input-v3.
-        if (self.conn.findGlobal("zwp_text_input_manager_v3") != null) {
+        if (self.ids.seat != null and self.conn.findGlobal("zwp_text_input_manager_v3") != null) {
             self.ime = text_input.TextInput.create(self.conn, self.ids.seat.?) catch |e| blk: {
                 std.debug.print("phantom: text-input-v3 unavailable: {s}\n", .{@errorName(e)});
                 break :blk null;
@@ -688,7 +698,7 @@ pub const Runtime = struct {
             self.pointer = try wayland.seatGetPointer(self.conn, self.ids.seat.?);
             wayland.listenPointer(self.conn, self.pointer.?);
         }
-        if (self.data_device == null) {
+        if (self.data_device == null and self.ids.linux_dmabuf != null and self.ids.seat != null) {
             const dd = try wayland.dataDeviceManagerGetDataDevice(self.conn, self.ids.linux_dmabuf.?, self.ids.seat.?);
             wayland.listenDataDevice(self.conn, dd);
             self.data_device = dd;
@@ -820,9 +830,12 @@ pub const Runtime = struct {
     }
 
     /// Set the system clipboard to UTF-8 text (used for copy/paste).
+    /// Returns error.NoDataDevice when the compositor exposes no seat or no
+    /// data-device manager; callers may ignore it (clipboard is best-effort).
     pub fn setClipboard(self: *Runtime, text: []const u8) !void {
         const dd = self.data_device orelse return error.NoDataDevice;
-        const src = try wayland.dataDeviceManagerCreateDataSource(self.conn, self.ids.linux_dmabuf.?);
+        const mgr = self.ids.linux_dmabuf orelse return error.NoDataDevice;
+        const src = try wayland.dataDeviceManagerCreateDataSource(self.conn, mgr);
         wayland.listenDataSource(self.conn, src);
         wayland.dataSourceOffer(self.conn, src, "text/plain;charset=utf-8");
         if (self.clipboard_text) |old| std.heap.page_allocator.free(old);
@@ -848,6 +861,13 @@ pub const Runtime = struct {
             field.id = u.next_id;
             u.next_id += 1;
         }
+        // Seed the field with the surface's current text-input-v3 state. The
+        // IME `enter` may have arrived before this field was declared (on the
+        // first frame, or when an app creates the field later); without this
+        // handoff the field would never send `enable` and the initial
+        // composition would be dropped.
+        if (field.ime_surface != self.ime_surface_focused)
+            field.handleIme(if (self.ime_surface_focused) .enter else .leave);
         const n = try u.newNode();
         n.id = field.id;
         n.w = .{ .fixed = w };
