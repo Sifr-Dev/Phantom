@@ -633,6 +633,23 @@ test "field: stale done still edits and leave clears preedit" {
     try std.testing.expect(!f.session.has_focus);
 }
 
+test "field: surface enter before focus arms enable on focus" {
+    // The compositor sends text-input `enter` for the surface, not for a
+    // field. A field that exists (or is created later) must remember that the
+    // IME session is live, otherwise `focus()` never sends `enable` and the
+    // first composition is lost.
+    var f = TextField.init(std.testing.allocator, .{});
+    defer f.deinit();
+    try f.setText("x");
+    f.handleIme(.enter);
+    try std.testing.expect(f.ime_surface);
+    try std.testing.expect(!f.session.enabled);
+    f.focus();
+    try std.testing.expect(f.session.enabled);
+    try std.testing.expect(f.session.pending);
+    try std.testing.expect(f.session.has_focus);
+}
+
 test "field: clipboard shortcuts are semantic even with capital characters" {
     var f = TextField.init(std.testing.allocator, .{});
     defer f.deinit();
