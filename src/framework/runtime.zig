@@ -17,6 +17,7 @@ const input = @import("input.zig");
 const text_input = @import("../os/linux/wayland/text_input.zig");
 const text_field_mod = @import("text_field.zig");
 const text_controller = @import("text_controller.zig");
+const metrics_mod = @import("metrics.zig");
 
 /// Instrument Sans, distributed with its OFL license in `assets/`.
 /// Compiled into each app so a default UI never depends on installed fonts.
@@ -413,7 +414,9 @@ pub const Runtime = struct {
     pending_events: std.ArrayList(input.Event),
     events_arena: std.heap.ArenaAllocator,
     app_ref: ?*const App = null,
+    metrics: metrics_mod.Metrics = .{},
 
+    init_started_ns: i64 = 0,
     timing_init: bool = false,
     timing_on: bool = false,
     timing_count: u64 = 0,
@@ -423,6 +426,7 @@ pub const Runtime = struct {
     t_render_ns: u64 = 0,
     pub fn init(opts: Options) !Runtime {
         var self: Runtime = @import("../core/types.zig").zeroed(Runtime);
+        self.init_started_ns = metrics_mod.nowNs();
         self.opts = opts;
         // HiDPI scale: PHANTOM_FORCE_SCALE beats Options.scale; integer clamp.
         var scale: u32 = opts.scale;
@@ -461,6 +465,7 @@ pub const Runtime = struct {
         self.fallback_font_data = .empty;
         self.pending_events = .empty;
         self.events_arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+        self.metrics = metrics_mod.Metrics.fromEnv();
         self.quads_buf = try std.heap.page_allocator.alloc(text_gpu.Quad, 65536);
         self.extra_quads = null;
 
@@ -483,6 +488,7 @@ pub const Runtime = struct {
         self.g_wm_base = wm_base_g.name;
         self.g_seat = if (seat_g) |s| s.name else 0;
         self.g_dm = if (dm_g) |d| d.name else 0;
+        self.trace("globals bound");
         if (seat_g == null) std.debug.print("phantom: no wl_seat advertised; keyboard, pointer and IME are disabled\n", .{});
         if (dm_g == null) std.debug.print("phantom: no wl_data_device_manager; clipboard is disabled\n", .{});
 
@@ -543,12 +549,14 @@ pub const Runtime = struct {
             self.conn.clearEvents();
         }
 
+        self.trace("first configure");
         // Text input object: created after the first frame commit (steady state),
         // not during the configure burst — umbriel kills the connection when
         // clients register objects during its configure sequence.
         try self.makeShmObjects();
         if (std.c.getenv("PHANTOM_TRACE_STARTUP") != null) std.debug.print("phantom[trace]: shm objects t={d}ms\n", .{@divTrunc(nowNs(), 1000000)});
 
+        self.trace("shm objects");
         // GPU + font + UI (all optional; software fallback presents clear color).
         const force_sw = std.c.getenv("PHANTOM_FORCE_SOFTWARE") != null;
         // Load font + atlas unconditionally; software rendering works without Vulkan.
@@ -579,13 +587,16 @@ pub const Runtime = struct {
             // UI state is created now regardless of GPU path so the
             // software-shm fallback can render the UI on CPU.
             self.ui_state = ui_mod.Ui.init(std.heap.page_allocator, self.atlas.?);
+            self.trace("font + atlas");
             // Optional GPU path
             if (!force_sw) if (device.load()) |v| {
                 self.vk = v;
                 if (device.createDevice(&self.vk, &self.dev)) {
                     self.vk_loaded = true;
+                    self.trace("vulkan device");
                     if (text_gpu.GpuText.init(&self.vk, &self.dev, self.width, self.height, self.atlas.?.atlas_w, self.atlas.?.atlas_h)) |g| {
                         self.gt = g;
+                        self.trace("gpu text pipeline");
                         self.gt.?.uploadAtlas(&self.vk, &self.dev, self.atlas.?.atlas) catch {
                             std.debug.print("phantom: gpu block failed at uploadAtlas\n", .{});
                             self.gt = null;
@@ -647,6 +658,18 @@ pub const Runtime = struct {
         }
         self.conn.setNonBlocking();
         return self;
+    }
+
+    /// Print one startup phase relative to `Runtime.init`, when
+    /// PHANTOM_TRACE_STARTUP is set. Cheap enough to call unconditionally;
+    /// this is the profile the docs point developers at when a window is slow
+    /// to appear.
+    fn trace(self: *Runtime, label: []const u8) void {
+        if (std.c.getenv("PHANTOM_TRACE_STARTUP") == null) return;
+        std.debug.print("phantom[trace]: {s} +{d:.1}ms\n", .{
+            label,
+            @as(f64, @floatFromInt(metrics_mod.nowNs() - self.init_started_ns)) / 1e6,
+        });
     }
 
     /// Handle the few events that can arrive during the initial blocking wait.
@@ -761,6 +784,8 @@ pub const Runtime = struct {
         self.offer_mimes.deinit(std.heap.page_allocator);
         self.pending_events.deinit(std.heap.page_allocator);
         self.events_arena.deinit();
+        self.metrics.write();
+        self.metrics.deinit();
         std.heap.page_allocator.free(self.quads_buf);
         self.conn.destroy();
     }
@@ -827,6 +852,19 @@ pub const Runtime = struct {
 
     pub fn requestQuit(self: *Runtime) void {
         self.quit = true;
+    }
+
+    /// Queue an event as if the compositor had delivered it. The event reaches
+    /// the app's `onEvent` and the immediate-mode `Ui` at the start of the next
+    /// frame, exactly like keyboard, pointer or paste input. String payloads
+    /// are copied, so the caller keeps ownership of its buffer.
+    ///
+    /// This is the deterministic input path used by apps, tests and the
+    /// benchmark harness; latency measured from here to the next presented
+    /// frame is the framework's queue→present cost.
+    pub fn postEvent(self: *Runtime, ev: input.Event) !void {
+        try self.enqueue(ev);
+        if (self.app_ref) |app| app.onEvent(app.ptr, self, ev);
     }
 
     /// Set the system clipboard to UTF-8 text (used for copy/paste).
@@ -927,6 +965,7 @@ pub const Runtime = struct {
             .language => |s| .{ .ime = .{ .language = try self.events_arena.allocator().dupe(u8, s) } },
             else => .{ .ime = ev },
         };
+        self.metrics.markPosted(metrics_mod.nowNs());
         try self.pending_events.append(std.heap.page_allocator, copy);
         if (self.raw_ime_events) if (self.app_ref) |app| app.onEvent(app.ptr, self, copy);
     }
@@ -1218,6 +1257,7 @@ pub const Runtime = struct {
     }
 
     fn enqueue(self: *Runtime, ev: input.Event) !void {
+        self.metrics.markPosted(metrics_mod.nowNs());
         // Strings in paste events must outlive the frame: copy into the arena.
         if (ev == .paste) {
             const copy = try self.events_arena.allocator().dupe(u8, ev.paste);
@@ -1394,6 +1434,9 @@ pub const Runtime = struct {
             wayland.surfaceCommit(self.conn, self.surface);
         }
         // WSI path: presents are driven by the swapchain; no wl_shm attach needed
+        const presented_ns = metrics_mod.nowNs();
+        self.metrics.printFirstFrame(presented_ns);
+        self.metrics.markPresent(presented_ns);
     }
 
     fn dumpFrame(self: *Runtime, n: u32) void {
