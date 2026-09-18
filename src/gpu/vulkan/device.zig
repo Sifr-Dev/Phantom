@@ -1145,8 +1145,23 @@ pub fn load() !Vulkan {
 /// Create a Vulkan instance, enumerate physical devices, and create a
 /// logical device with a queue. The caller owns the returned Device and
 /// must call vkDestroyDevice and vkDestroyInstance when done.
+fn traceNowNs() i64 {
+    var ts: std.os.linux.timespec = undefined;
+    _ = std.os.linux.clock_gettime(.MONOTONIC, &ts);
+    return ts.sec * 1_000_000_000 + ts.nsec;
+}
+
+fn tracePhase(label: []const u8, start_ns: i64) void {
+    if (std.c.getenv("PHANTOM_TRACE_STARTUP") == null) return;
+    std.debug.print("phantom[vk]: {s} took {d:.1}ms\n", .{
+        label,
+        @as(f64, @floatFromInt(traceNowNs() - start_ns)) / 1e6,
+    });
+}
+
 pub fn createDevice(vulkan: *Vulkan, out: *Device) !void {
     var instance: VkInstance = undefined;
+    const t_instance = traceNowNs();
 
     const app_info = VkApplicationInfo{
         .sType = VK_STRUCTURE_TYPE_APPLICATION_INFO,
@@ -1206,6 +1221,8 @@ pub fn createDevice(vulkan: *Vulkan, out: *Device) !void {
     if (vulkan.vkCreateInstance(&instance_info, null, &instance) != VK_SUCCESS) {
         return DeviceError.CreateInstanceFailed;
     }
+    tracePhase("vkCreateInstance", t_instance);
+    const t_physical = traceNowNs();
 
     var device_count: u32 = 0;
     if (vulkan.vkEnumeratePhysicalDevices(instance, &device_count, null) != VK_SUCCESS or device_count == 0) {
@@ -1223,6 +1240,7 @@ pub fn createDevice(vulkan: *Vulkan, out: *Device) !void {
     }
 
     const physical = devices[0];
+    tracePhase("vkEnumeratePhysicalDevices", t_physical);
     var family_count: u32 = 0;
     vulkan.vkGetPhysicalDeviceQueueFamilyProperties(physical, &family_count, null);
     const families = std.heap.page_allocator.alloc(VkPhysicalDeviceQueueFamilyProperties, family_count) catch {
@@ -1291,11 +1309,13 @@ pub fn createDevice(vulkan: *Vulkan, out: *Device) !void {
     };
 
     var device: VkDevice = undefined;
+    const t_device = traceNowNs();
     if (vulkan.vkCreateDevice(physical, &device_info, null, &device) != VK_SUCCESS) {
         vulkan.vkDestroyInstance(instance, null);
         return DeviceError.CreateDeviceFailed;
     }
 
+    tracePhase("vkCreateDevice", t_device);
     var queue: VkQueue = undefined;
     vulkan.vkGetDeviceQueue(device, family_index, 0, &queue);
 
