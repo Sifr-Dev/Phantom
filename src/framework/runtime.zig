@@ -18,6 +18,7 @@ const text_input = @import("../os/linux/wayland/text_input.zig");
 const text_field_mod = @import("text_field.zig");
 const text_controller = @import("text_controller.zig");
 const metrics_mod = @import("metrics.zig");
+const key_repeat_mod = @import("key_repeat.zig");
 
 /// Instrument Sans, distributed with its OFL license in `assets/`.
 /// Compiled into each app so a default UI never depends on installed fonts.
@@ -398,6 +399,8 @@ pub const Runtime = struct {
     mouse_pressed: bool = false,
     mods_raw: u32 = 0,
     focused: bool = false,
+    /// Client-side key repeat, driven by `wl_keyboard.repeat_info`.
+    key_repeat: key_repeat_mod.KeyRepeat = .{},
 
     // clipboard
     selection_serial: u32 = 0,
@@ -538,7 +541,7 @@ pub const Runtime = struct {
             _ = try self.conn.waitDispatch(-1);
             for (self.conn.events.items) |*event| {
                 if (debug_init_events) std.debug.print("phantom: event sender={d} opcode={d} len={d}\n", .{ event.sender, event.opcode, event.payload().len });
-                if (std.c.getenv("PHANTOM_TRACE_STARTUP") != null) std.debug.print("phantom[trace]: event sender={d} opcode={d} len={d} t={d}ms\n", .{ event.sender, event.opcode, event.payload().len, nowNs() });
+                if (std.c.getenv("PHANTOM_TRACE_STARTUP") != null) std.debug.print("phantom[trace]: event sender={d} opcode={d} len={d} t={d}ms\n", .{ event.sender, event.opcode, event.payload().len, @divTrunc(nowNs(), 1000000) });
                 if (event.sender == self.xdg_surface and event.opcode == 0) {
                     wayland.xdgSurfaceAckConfigure(self.conn, self.xdg_surface, event.read32(0));
                     configured = true;
@@ -1023,6 +1026,7 @@ pub const Runtime = struct {
                 },
                 2 => {
                     self.focused = false;
+                    self.key_repeat.reset();
                     if (std.c.getenv("PHANTOM_DEBUG_FOCUS") != null) std.debug.print("phantom: keyboard leave (unfocused)\n", .{});
                     app.onEvent(app.ptr, self, .{ .focus = false });
                 },
@@ -1044,6 +1048,10 @@ pub const Runtime = struct {
                         .mods = .{ .raw = self.mods_raw },
                         .pressed = state == 1,
                     } };
+                    // Arm client-side repeat on a real press, disarm on release
+                    // of that same physical key. The compositor sends repeat_info
+                    // but never the repeated events themselves.
+                    if (state == 1) self.key_repeat.press(ev.key, fnnowNs()) else self.key_repeat.release(key);
                     try self.enqueue(ev);
                     app.onEvent(app.ptr, self, ev);
                 },
@@ -1052,6 +1060,9 @@ pub const Runtime = struct {
                     const latched = event.read32(2);
                     const locked = event.read32(3);
                     self.mods_raw = depressed | latched | locked;
+                },
+                5 => { // repeat_info: rate (Hz), delay (ms); client synthesises repeats
+                    self.key_repeat.setInfo(event.readI32(0), event.readI32(1), fnnowNs());
                 },
                 else => {},
             }
@@ -1316,7 +1327,24 @@ pub const Runtime = struct {
         self.conn.clearEvents();
     }
 
+    /// Convert every key repeat that is due into ordinary key events, so text
+    /// fields, widgets and app handlers see them exactly like a physical
+    /// press. Repeats carry `repeat = true`, letting command bindings ignore
+    /// them while editors honour them.
+    fn stepKeyRepeat(self: *Runtime, app: *const App) !void {
+        const now = fnnowNs();
+        if (!self.key_repeat.due(now)) return;
+        var buf: [key_repeat_mod.KeyRepeat.max_repeats_per_frame]input.KeyEvent = undefined;
+        const n = self.key_repeat.take(now, &buf);
+        for (buf[0..n]) |kev| {
+            const ev = input.Event{ .key = kev };
+            try self.enqueue(ev);
+            app.onEvent(app.ptr, self, ev);
+        }
+    }
+
     fn present(self: *Runtime, app: *const App) !void {
+        try self.stepKeyRepeat(app);
         if (self.ui_state != null) {
             var u = &self.ui_state.?;
             const timing = self.timingEnabled();
@@ -1484,8 +1512,17 @@ pub const Runtime = struct {
         // the shm path is paced by wl_surface frame callbacks (frame_due).
         const use_wsi = self.swapchain != null;
         while (!self.quit) {
-            try self.pump(app, if (use_wsi) @as(i32, 0) else -1);
-            if (use_wsi or self.frame_due) {
+            // The shm path blocks in poll(); it must also wake for a due key
+            // repeat, otherwise holding a key would freeze until the next
+            // compositor event.
+            const timeout: i32 = if (use_wsi) 0 else blk: {
+                const deadline = self.key_repeat.nextDeadline() orelse break :blk @as(i32, -1);
+                const wait_ms = @divTrunc(@max(@as(i64, 0), deadline - fnnowNs()), std.time.ns_per_ms);
+                break :blk @intCast(@min(wait_ms, 1_000));
+            };
+            try self.pump(app, timeout);
+            const repeat_due = self.key_repeat.due(fnnowNs());
+            if (use_wsi or self.frame_due or repeat_due) {
                 self.frame_due = false;
                 try self.present(app);
                 self.dumpFrame(frames + 1);
