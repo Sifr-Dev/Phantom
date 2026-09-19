@@ -32,7 +32,8 @@ pub const Bench = struct {
     warmup: u64 = 30,
     frames: u64 = 300,
     repeats: u64 = 3,
-    /// Post one queued event every `post_every` frames (0 disables). The
+    /// Post one queued event every `post_every` measured frames (0 disables).
+    /// Posts start after warmup, matching the GTK4/Qt6 reference programs. The
     /// runtime measures queue→present latency for the harness when
     /// PHANTOM_METRICS_JSON is set.
     post_every: u64 = 0,
@@ -58,7 +59,7 @@ pub const Bench = struct {
             .boxes => try sceneBoxes(u, f, rt),
             .dashboard => try sceneDashboard(u, f, rt),
         }
-        if (self.post_every != 0 and f % self.post_every == 0) {
+        if (self.post_every != 0 and f >= self.warmup and (f - self.warmup) % self.post_every == 0) {
             try rt.postEvent(.{ .mouse_move = .{ .x = 1, .y = 1 } });
         }
         if (self.frame >= self.warmup + self.frames * self.repeats) rt.requestQuit();
