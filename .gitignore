@@ -8,3 +8,4 @@ zig-out/
 check_*
 core
 core.*
+dist/
