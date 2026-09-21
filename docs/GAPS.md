@@ -202,8 +202,15 @@ proof), **absent**.
   `doctor`, English + Arabic docs, four decision records.
 - Absent: CI job for the bench harness (needs weston + GTK4/Qt6), any input
   automation test beyond unit level (`Runtime.postEvent` now makes this
-  possible), golden frames for RTL/complex text, a published Zig package
-  archive + checksum for each release, and API reference generation.
+  possible), golden frames for RTL/complex text, and API reference generation.
+- **Snapshot gate is geometry-coupled** (measured 2025-09-09): the software
+  dump is the compositor-configured window size (944×1026 on this host), while
+  `tests/golden/hello.sha256` was recorded at another size, so
+  `zig build snapshot` fails here even though the pre-branch commit `73fc322`
+  produces the identical dump hash at the same size. Fix by adding a
+  fixed-size crop (`PHANTOM_DUMP_SIZE`) and regenerating the golden
+  deliberately. The release archive + SHA-256 path exists
+  (`tools/release.sh`); see `docs/RELEASE.md`.
 - Next step for 0.3.0: release archive + SHA-256 + changelog (this branch);
   after that, a bench job on a self-hosted runner and golden Arabic frames.
 
