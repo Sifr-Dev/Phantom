@@ -7,6 +7,7 @@ const layout = @import("layout.zig");
 const atlas_mod = @import("text/atlas.zig");
 const input = @import("../framework/input.zig");
 const motion_mod = @import("motion.zig");
+const semantics_mod = @import("semantics.zig");
 
 pub const DrawCmd = union(enum) {
     rect: struct { rect: layout.Rect, color: u32 },
@@ -69,6 +70,12 @@ pub const Ui = struct {
     // Text input focus snapshot (used by the IME/text-input protocol path).
     // Captured at the end of the textInput widget each frame when focused.
 
+    /// Per-frame accessibility ledger (roles/names/states/bounds). Rebuilt at
+    /// end(); two snapshots are retained. There is no AT-SPI bridge yet.
+    semantics: semantics_mod.Ledger,
+    /// Accessible name of the top-level window node.
+    window_name: []const u8 = "",
+
     pub const MenuState = struct { open: bool = false, x: f32 = 0, y: f32 = 0, sel: i32 = 0 };
 
     pub const WidgetState = union(enum) {
@@ -93,14 +100,21 @@ pub const Ui = struct {
             .base_allocator = base,
             .prev_rects = std.AutoHashMap(u32, layout.Rect).init(base),
             .states = .empty,
+            .semantics = semantics_mod.Ledger.init(base),
         };
     }
 
     pub fn deinit(self: *Ui) void {
         self.states.deinit(self.base_allocator);
+        self.semantics.deinit();
         self.arena.deinit();
         self.prev_rects.deinit();
         self.motion.deinit();
+    }
+
+    /// Name the top-level window node in the semantics ledger.
+    pub fn setWindowName(self: *Ui, name: []const u8) void {
+        self.window_name = name;
     }
 
     /// Animated value approaching `target` with spring physics. First call
@@ -221,6 +235,11 @@ pub const Ui = struct {
         self.root.dir = .column;
         self.root.w = .{ .fixed = w };
         self.root.h = .{ .fixed = h };
+        self.root.sem = .{
+            .role = .window,
+            .name = self.window_name,
+            .actions = layout.Action.focus,
+        };
         try self.stack.append(self.allocator(), self.root);
     }
 
@@ -239,6 +258,7 @@ pub const Ui = struct {
         n.gap = gap;
         n.kind = .panel;
         n.color = COLOR_PANEL;
+        n.sem = .{ .role = .group };
         try self.current().addChild(self.allocator(), n);
         try self.stack.append(self.allocator(), n);
     }
@@ -255,6 +275,7 @@ pub const Ui = struct {
         n.kind = .label;
         n.text = owned;
         n.color = color;
+        n.sem = .{ .role = .label, .name = owned };
         n.content_w = try self.atlas.measure(owned) / self.scale;
         n.content_h = self.lineHeight();
         try self.current().addChild(self.allocator(), n);
@@ -270,6 +291,11 @@ pub const Ui = struct {
         n.kind = .button;
         n.text = try self.allocator().dupe(u8, str);
         n.id = id;
+        n.sem = .{
+            .role = .button,
+            .name = n.text,
+            .actions = layout.Action.focus | layout.Action.press,
+        };
         n.content_w = try self.atlas.measure(str) / self.scale + 2 * pad_x;
         n.content_h = self.lineHeight() + 2 * pad_y;
         n.pad = pad_x;
@@ -376,6 +402,8 @@ pub const Ui = struct {
         }
         _ = self.stack.pop(); // root
         layout.layout(self.root, .{ .x = 0, .y = 0, .w = self.frame_w, .h = self.frame_h });
+        try self.semantics.rebuild(self.root, self.frame_w, self.frame_h, self.scale, self.kb_focus_id);
+        self.dumpSemantics();
         // onFrame-time widget draws currently sit in self.cmds; we need
         // panel/button backgrounds BELOW them. Stash, emit backgrounds,
         // then the widget cmds, then the foreground.
@@ -390,6 +418,17 @@ pub const Ui = struct {
     /// Find the rect of the widget with the given id from the last end() pass.
     pub fn widgetRect(self: *const Ui, id: u32) ?layout.Rect {
         return self.prev_rects.get(id);
+    }
+
+    /// Opt-in accessibility JSON export: `PHANTOM_A11Y_DUMP=<path>` writes the
+    /// current semantics snapshot after every frame; `=1` writes `a11y.json`.
+    /// This is a data export, not an AT-SPI connection.
+    fn dumpSemantics(self: *const Ui) void {
+        const raw = std.c.getenv("PHANTOM_A11Y_DUMP") orelse return;
+        const value = std.mem.span(raw);
+        if (value.len == 0) return;
+        const path = if (std.mem.eql(u8, value, "1")) "a11y.json" else value;
+        self.semantics.dump(path);
     }
 
     pub fn drawCmds(self: *const Ui) []const DrawCmd {
