@@ -70,6 +70,11 @@ pub const KeyEvent = struct {
     char: ?u21,
     mods: Mods,
     pressed: bool,
+    /// True when the client synthesised this event because the key was held
+    /// down (see `key_repeat.zig`), not when the compositor sent a new press.
+    /// Apps that bind commands to keys should ignore repeats; text editors
+    /// and navigation widgets should honour them.
+    repeat: bool = false,
 };
 
 pub const MouseButton = struct {
