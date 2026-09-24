@@ -50,18 +50,39 @@ pub const Controller = struct {
 
     /// Route one frame's events. `keyboard_focused` follows Ui focus order;
     /// pointer focus uses the previous-frame rectangle, like other widgets.
+    ///
+    /// Surface-level text-input events (`enter`, `leave`, `language`) are
+    /// delivered to every registered field, because they describe the
+    /// compositor's IME session for the whole surface, not one field. A field
+    /// can therefore learn that the IME is live before the user focuses it;
+    /// otherwise the first `enable` request would only be sent after a second
+    /// enter, and the initial composition would be lost. Editing events
+    /// (commit/preedit/delete/done) still go to the focused field only.
     pub fn route(self: *Controller, allocator: std.mem.Allocator, field: *tf.TextField, rect: layout.Rect, events: []const input.Event, mouse_x: f32, mouse_y: f32, mouse_pressed: bool, mouse_down: bool, shift: bool, keyboard_focused: bool, atlas: anytype) !void {
         try self.register(field, allocator);
         field.bounds = rect;
         const clicked = mouse_pressed and rect.w > 0 and rect.contains(mouse_x, mouse_y);
         if (clicked) self.choose(field) else if (keyboard_focused) self.choose(field) else if (mouse_pressed and self.focused == field) self.choose(null);
+        for (events) |ev| {
+            const ime = switch (ev) {
+                .ime => |i| i,
+                else => continue,
+            };
+            switch (ime) {
+                .enter, .leave, .language => field.handleIme(ime),
+                else => {},
+            }
+        }
         if (self.focused == field) {
             for (events) |ev| switch (ev) {
                 .key => |k| {
                     if (k.pressed and k.key == .esc and field.focused) self.choose(null) else _ = field.handleKey(k);
                 },
                 .paste => |p| field.paste(p),
-                .ime => |ime| field.handleIme(ime),
+                .ime => |ime| switch (ime) {
+                    .enter, .leave, .language => {},
+                    else => field.handleIme(ime),
+                },
                 .focus => |focused| if (!focused) self.choose(null),
                 else => {},
             };
@@ -132,4 +153,35 @@ test "controller: click transfers focus and clears old composition" {
     try std.testing.expect(b.focused);
     try std.testing.expectEqual(@as(usize, 0), a.buffer.preedit().len);
     try std.testing.expect(a.needs_disable_commit);
+}
+
+test "controller: surface text-input events reach every field, edits only the focused one" {
+    var c = Controller{};
+    defer c.deinit(std.testing.allocator);
+    var a = tf.TextField.init(std.testing.allocator, .{});
+    defer a.deinit();
+    var b = tf.TextField.init(std.testing.allocator, .{});
+    defer b.deinit();
+    const atlas = EmptyAtlas{};
+    const events = [_]input.Event{
+        .{ .ime = .enter },
+        .{ .ime = .{ .commit = "x" } },
+        .{ .ime = .{ .done = 0 } },
+    };
+    c.beginFrame();
+    // a has keyboard focus; b is registered but not focused.
+    try c.route(std.testing.allocator, &a, .{}, &events, 0, 0, false, false, false, true, atlas);
+    try c.route(std.testing.allocator, &b, .{}, &events, 0, 0, false, false, false, false, atlas);
+    // Both fields learned the surface-level enter…
+    try std.testing.expect(a.ime_surface);
+    try std.testing.expect(b.ime_surface);
+    // …but only the focused field applied the commit.
+    try std.testing.expectEqualStrings("x", a.text());
+    try std.testing.expectEqual(@as(usize, 0), b.text().len);
+    // b is now armed: focusing it enables the IME session without a new enter.
+    c.beginFrame();
+    try c.route(std.testing.allocator, &b, .{}, &.{}, 0, 0, false, false, false, true, atlas);
+    try std.testing.expect(b.focused);
+    try std.testing.expect(b.session.enabled);
+    try std.testing.expect(b.session.pending);
 }

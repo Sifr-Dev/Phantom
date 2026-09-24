@@ -115,3 +115,90 @@ cd hillclimb && zig build run -- --scene text,boxes,dashboard --only nanoui
 - Compositor matrix (umbriel/Mutter/KWin) + lavapipe software ICD
 - Scroll/list scenes (1000 rows / 100k-row virtualized list) — needs a list
   widget first
+
+## Same-scene cross-toolkit comparison (2025-09-09)
+
+The first comparison in this file prices Phantom against **nanoui**. This
+section prices it against the two mature Linux toolkits on an identical
+scene with identical measurement definitions, because "flagship" is a claim
+about the product, not about one Zig peer.
+
+Harness: `tools/bench/run.sh` (`tools/bench/run.py`). It starts a private
+headless weston (never a window on the desktop), runs four programs that draw
+the same 1120x640 window with a 20x15 grid of labels renumbered every frame,
+interleaved run by run, and aggregates medians of three runs (30 warmup + 300
+measured frames each).
+
+| app | spawn→first frame | frame p50 | frame p95 | frame p99 | CPU ms/frame | peak RSS | queue→present p50 | queue→present p95 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Phantom (Vulkan WSI) | 181.4 ms | 16.67 ms | 17.28 ms | 17.87 ms | 9.97 ms | 296.3 MB | 10.54 ms | 11.59 ms |
+| Phantom (wl_shm CPU) | 29.9 ms | 16.69 ms | 17.37 ms | 17.84 ms | 12.58 ms | 6.8 MB | 12.54 ms | 13.21 ms |
+| GTK4 4.24.2 | 252.4 ms | 16.67 ms | 16.78 ms | 18.47 ms | 30.66 ms | 434.6 MB | 9.36 ms | 10.03 ms |
+| Qt6 6.12.1 (Widgets) | 35.3 ms | 15.92 ms | 17.12 ms | 17.42 ms | 5.00 ms | 61.2 MB | 14.08 ms | 15.16 ms |
+
+Raw JSON and the harness log are committed under `docs/bench/`
+(`2025-09-09-labels.json`, `2025-09-09-harness.log`).
+
+### What each column means (same definition in all four programs)
+
+- **spawn→first frame** — harness `Popen` to the program's own READY marker,
+  wall clock, excluding nothing. This is the user-visible cold start.
+- **frame percentiles** — interval between completed frames, captured in
+  process: Phantom at `present()` return, GTK at the frame-clock tick
+  callback, Qt at `paintEvent` completion. The compositor is the pacer, so
+  all four land near 16.7 ms.
+- **CPU ms/frame** — `getrusage(RUSAGE_SELF)` user+system delta divided by
+  measured frames. Equal work per frame in all four.
+- **peak RSS** — `VmHWM` from `/proc/self/status` for the whole process.
+- **queue→present** — timestamp when a callback is queued → the frame that
+  consumes it: `g_idle_add` (GTK), `QTimer::singleShot(0)` (Qt),
+  `Runtime.postEvent` (Phantom). 100–101 samples per run in each program.
+  Kernel/compositor transit is excluded for all four, so this is the
+  framework's own queue-to-pixel-pacing cost, not end-to-end key latency.
+
+### What the numbers say (and do not)
+
+- **Frame pacing is a tie.** All four present on the compositor's vsync at
+  p50 ≈ 16.7 ms. Phantom's p95 (17.28) and p99 (17.87) sit between GTK's and
+  Qt's; no pacing win is claimed, and none is visible.
+- **Startup: 5x slower than Qt6, 1.4x faster than GTK4.** 181 ms vs 35 ms vs
+  252 ms. `PHANTOM_TRACE_STARTUP=1` attributes Phantom's time to Vulkan
+  device creation on the NVIDIA ICD, not to layout or text (see below). The
+  wl_shm path starts in 30 ms — the same order as Qt6.
+- **CPU per frame: 2x Qt6, 3x cheaper than GTK4.** 9.97 ms vs 5.00 ms vs
+  30.66 ms. This is the honest position: Phantom is not the cheapest CPU
+  frame in the room, and no claim is made that it is.
+- **Memory: the worst axis in this table.** 296 MB peak on the Vulkan path
+  versus 61 MB (Qt6) and 435 MB (GTK4); the identical scene on Phantom's
+  wl_shm path is 6.8 MB. That gap is the NVIDIA driver's per-client baseline,
+  not the framework's own allocations (quad buffer 3.1 MB, atlas ~1 MB), but
+  "the driver's fault" is not a product answer: the P1 work is to measure the
+  same binary on lavapipe and an Intel/AMD ICD, and to publish the floor per
+  driver. Until then Phantom does not claim a memory win on any GPU path.
+- **Queue→present: better than Qt6, slightly behind GTK4.** 10.5 ms vs
+  9.4 ms vs 14.1 ms at p50. These definitions exclude compositor transit and
+  input delivery, so they do not measure typing latency on real hardware.
+- **No GPU-time claim.** `render_ms` remains vsync-wait dominated; there are
+  no Vulkan timestamp queries yet, so no column above is GPU cost.
+
+### Host conditions (why single-run numbers move)
+
+Measured on the same machine as the rest of this document (Ryzen 7 7435HS,
+RTX 4060 Laptop, umbriel, Zig 0.17.1) while other work was running: load
+average 2.9–3.8 at the end of the session, up to 13 during an earlier run.
+That earlier run put GTK4's p95 at 29.6 ms instead of 16.8 ms and Qt6's
+startup at 56 ms instead of 35 ms. Treat ±10–20 % as noise, compare rows
+inside one session, and rerun with a quiet machine for a publishable number.
+
+### Reproduce
+
+```sh
+# once, serialised with the host build lock:
+/home/sifr/Workspaces/negative-build/bin/with-build-lock \
+    zig build -Doptimize=ReleaseFast
+# then (builds the GTK4/Qt6 references with cc/g++ on first use):
+tools/bench/run.sh --runs 3 --json bench-out/latest.json
+```
+
+`run.sh` refuses to start without `zig-out/bin/phantom-bench` and never calls
+`zig build` itself, so it cannot race a concurrent build.

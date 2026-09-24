@@ -16,6 +16,8 @@
 | `src/ui/text/atlas.zig` | Shelf-packed 1024×1024 R8 glyph atlas (texel (0,0) reserved white for solid rects), UTF-8 decode, measure, CPU drawText (source-over). |
 | `src/ui/layout.zig` | Flexbox subset: row/column, gap, padding, fixed/grow/fit, cross stretch. Two passes: measure (bottom-up) then arrange (top-down). |
 | `src/ui/ui.zig` | Immediate-mode UI over layout+atlas: `begin/panel/label/button/spacer/end`, emits `DrawCmd`s (rect/text). Button hit-testing uses rects persisted across the per-frame arena (`prev_rects`). |
+| `src/framework/key_repeat.zig` | Client-side key repeat: arms on a press, synthesises `repeat = true` key events from `wl_keyboard.repeat_info`, excludes modifiers/locks/Esc/F-keys/dead keys/Ctrl-Alt chords, caps bursts and resyncs after a stall. Pure clock-driven state machine, unit-tested. |
+| `src/framework/metrics.zig` | Opt-in measurement (`PHANTOM_METRICS_JSON`): frame intervals, queue→present latency, CPU per frame, RSS percentiles, first-frame time. Disabled path returns immediately. |
 
 ## Consuming Phantom
 
@@ -77,6 +79,18 @@ Software fallback: if no Vulkan ICD or no font is available, the same UI is
 rasterized on the CPU (atlas `drawText` into the shm buffer) — same draw
 commands, same layout.
 
+## Keyboard, key repeat and IME
+
+`wl_keyboard.keymap` is read from its fd and parsed with `libxkbcommon`
+(`keyboardKeymapListener`), so `keyChar` is layout-, shift- and caps-aware.
+Modifier mask updates feed both the xkb state and `Runtime.mods_raw`. The
+compositor never sends repeated keys: `wl_keyboard.repeat_info(rate, delay)`
+is decoded in the runtime, and `key_repeat.KeyRepeat` schedules the repeats,
+which are delivered through the same event queue as physical presses and carry
+`KeyEvent.repeat = true`. Text-input-v3 (`zwp_text_input_v3`) drives IME
+preedit/commit/delete-surrounding through `framework/text_input.zig`; see
+`docs/GAPS.md` §2.2 for what is and is not verified.
+
 ## Tests
 
 `zig build test` runs each module as a test binary (`link_libc` for the
@@ -111,6 +125,8 @@ it is a local gate, not a headless CI step.
   tests skip explicit destruction (process exit cleans up).
 - Flexbox subset only: no wrap, no align/justify beyond stretch, no min/max
   constraints beyond what's needed by the demo.
-- Text: no shaping (harfbuzz-free), no kerning — codepoint → glyph → advance.
+- Text: no shaping (harfbuzz-free), no kerning, no bidi reordering and no
+  complex-script joining — codepoint → glyph → advance. Arabic/Hebrew/Indic
+  text is therefore not rendered correctly; see `docs/GAPS.md` §2.4.
 - Composite glyphs support translation + 2×2 transforms (enough for Latin
   accents like é).
