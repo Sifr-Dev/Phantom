@@ -16,7 +16,7 @@ next to each gap exists.
 
 | item | result | command |
 |---|---|---|
-| unit suites | 173 tests, 0 failed, 20 executables | `zig build test` |
+| unit suites | 179 tests, 0 failed, 20 executables | `zig build test` |
 | builds | Debug, ReleaseSafe, ReleaseFast all exit 0 | `zig build -Doptimize=…` |
 | standalone proof | system libraries only | `zig build check-standalone` |
 | out-of-tree consumer | builds, runs, links nothing from Phantom | `zig build consumer` |
@@ -41,24 +41,35 @@ proof), **absent**.
 
 ## 2. Area-by-area
 
-### 2.1 Accessibility / AT-SPI2 — absent — P0
+### 2.1 Accessibility / AT-SPI2 — partial (data layer only) — P0
 
-- Evidence: no AT-SPI, D-Bus or `org.a11y` code exists (`grep -rn atspi src/`
-  is empty). The immediate-mode `Ui` discards its node tree at `end()`
-  (`src/ui/ui.zig`), so there is nothing for a bridge to read.
-- What "done" requires, in order:
-  1. a per-frame **semantics ledger**: stable id, role, name, description,
-     state (focused/disabled/checked/expanded), value, bounds, actions, parent.
-     Collected during `begin`/`end`, retained only for the frame plus a
-     two-frame history so async AT-SPI reads stay coherent.
+- Implemented in this revision: a **per-frame semantics ledger**
+  (`src/ui/semantics.zig`). `Ui.end()` records role, stable id, name,
+  description, value, logical bounds, focused/disabled/checked/expanded state
+  and supported actions for every semantic node; decorative nodes are
+  transparent. Two snapshots are retained, and ids are content/path hashes so
+  they survive unrelated tree edits. The widget kit declares roles for panel,
+  label, button, slider, checkbox, list, text field, tabs and progress.
+  `PHANTOM_A11Y_DUMP=<path>` (`=1` → `a11y.json`) writes the snapshot after
+  every frame as JSON. Proof: 6 ledger tests plus an end-to-end headless run
+  of `phantom-hello` (`zig build run-hello` under weston, JSON inspected;
+  see `docs/RELEASE.md`).
+- Still absent: no AT-SPI, D-Bus or `org.a11y` code exists
+  (`grep -rn atspi src/` is empty); there are no accessibility events, no
+  caret/selection ranges, no text-value interface, no context-menu rows in the
+  ledger, and no screen-reader proof.
+- What "done" now requires, in order:
+  1. ~~a per-frame semantics ledger~~ — done above.
   2. an `org.a11y.Bus` + `org.a11y.atspi.*` client over `libdbus`
-     (`dlopen`, consistent with the wayland/xkb/vulkan policy), with a
-     `PHANTOM_A11Y_DUMP=1` JSON export for tests that needs no daemon.
+     (`dlopen`, consistent with the wayland/xkb/vulkan policy), plus the
+     `PHANTOM_A11Y_DUMP` export for daemon-free CI — the export is done, the
+     D-Bus client is not.
   3. events: focus, state change, property change, text caret/selection.
   4. proof: Orca reads `phantom-hello` and a text field; an Accerciser tree
      dump is committed as a golden file; CI runs the JSON export without a
      desktop.
-- Do not claim "accessible" before step 4. Until then the README says so.
+- Do not claim "accessible" before step 4. The ledger is a data model, not a
+  bridge.
 
 ### 2.2 Text input / IME — partial — P1
 
@@ -196,7 +207,8 @@ proof), **absent**.
 
 ### 2.11 Testing, packaging, DX, docs — partial — P1 for the RC
 
-- Implemented: 173 tests over 20 executables, software snapshot gate,
+- Implemented: 179 tests over 20 executables, including 6 semantics-ledger
+  tests, software snapshot gate,
   out-of-tree consumer proof, standalone/link proof, name gate, two CI jobs
   (GPU-less and lavapipe+validation), `phantom` CLI with `new`/`build`/`run`/
   `doctor`, English + Arabic docs, four decision records.
@@ -228,7 +240,7 @@ proof), **absent**.
 | # | slice | why now | acceptance proof |
 |---|---|---|---|
 | 1 | Bidi + shaping path | Arabic text is currently unreadable; portfolio credibility | golden frames for ar/he/th/hi + RTL caret test |
-| 2 | Semantics ledger → AT-SPI JSON dump | every accessibility step depends on it; testable without a daemon | `PHANTOM_A11Y_DUMP` golden file in CI |
+| 2 | AT-SPI D-Bus client on top of the semantics ledger | the ledger + JSON export now exist; the bridge is the remaining P0 step | `org.a11y` client drives the ledger; Orca + Accerciser proof plus the CI JSON golden |
 | 3 | Multi-output + fractional scale | mixed-DPI laptops are the common Linux case | weston two-output + 1.25 dump |
 | 4 | GPU device-loss degradation → shm | one driver reset should not freeze the app | fault-injection test, window keeps presenting |
 | 5 | Damage-driven idle presents | battery/CPU story, measurable | idle scene: 0 presented frames, ~0 CPU |

@@ -182,7 +182,8 @@ driver remain platform requirements.
 
 Envs worth knowing: `PHANTOM_MAX_FRAMES`, `PHANTOM_DUMP_FRAME`,
 `PHANTOM_FORCE_SOFTWARE=1`, `PHANTOM_DISABLE_WSI=1`, `PHANTOM_FRAME_TIMING=1`,
-`PHANTOM_FORCE_SCALE=<n>`.
+`PHANTOM_FORCE_SCALE=<n>`, `PHANTOM_A11Y_DUMP=<path>` (or `=1` for
+`a11y.json`; writes the semantics ledger as JSON; no AT-SPI bridge).
 
 ## 6. Learn the framework
 
