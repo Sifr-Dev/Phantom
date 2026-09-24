@@ -15,7 +15,8 @@
 | `src/ui/text/raster.zig` | Adaptive quadratic-Bézier flattening + scanline nonzero-winding fill, 4 vertical subsamples with exact horizontal coverage → 8-bit coverage. |
 | `src/ui/text/atlas.zig` | Shelf-packed 1024×1024 R8 glyph atlas (texel (0,0) reserved white for solid rects), UTF-8 decode, measure, CPU drawText (source-over). |
 | `src/ui/layout.zig` | Flexbox subset: row/column, gap, padding, fixed/grow/fit, cross stretch. Two passes: measure (bottom-up) then arrange (top-down). |
-| `src/ui/ui.zig` | Immediate-mode UI over layout+atlas: `begin/panel/label/button/spacer/end`, emits `DrawCmd`s (rect/text). Button hit-testing uses rects persisted across the per-frame arena (`prev_rects`). |
+| `src/ui/ui.zig` | Immediate-mode UI over layout+atlas: `begin/panel/label/button/spacer/end`, emits `DrawCmd`s (rect/text). Button hit-testing uses rects persisted across the per-frame arena (`prev_rects`). `end()` also rebuilds the semantics ledger. |
+| `src/ui/semantics.zig` | Per-frame accessibility semantics ledger: stable content/path-hashed ids, role, name, description, value, logical bounds, focus/disabled/checked/expanded state and actions; two-frame history. `PHANTOM_A11Y_DUMP` writes JSON. There is no AT-SPI/D-Bus bridge. |
 | `src/framework/key_repeat.zig` | Client-side key repeat: arms on a press, synthesises `repeat = true` key events from `wl_keyboard.repeat_info`, excludes modifiers/locks/Esc/F-keys/dead keys/Ctrl-Alt chords, caps bursts and resyncs after a stall. Pure clock-driven state machine, unit-tested. |
 | `src/framework/metrics.zig` | Opt-in measurement (`PHANTOM_METRICS_JSON`): frame intervals, queue→present latency, CPU per frame, RSS percentiles, first-frame time. Disabled path returns immediately. |
 
