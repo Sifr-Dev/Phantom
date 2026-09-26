@@ -50,6 +50,15 @@ pub fn slider(ui: *ui_mod.Ui, w: f32, min: f32, max: f32, value: *f32) !void {
     value.* = std.math.clamp(st.slider, min, max);
     st.slider = value.*;
 
+    var vbuf: [32]u8 = undefined;
+    const vtext = std.fmt.bufPrint(&vbuf, "{d:.1}", .{value.*}) catch "0";
+    n.sem = .{
+        .role = .slider,
+        .value = try ui.allocator().dupe(u8, vtext),
+        .actions = layout.Action.focus | layout.Action.set_value |
+            layout.Action.increment | layout.Action.decrement,
+    };
+
     if (prev.w > 0) {
         const track = layout.Rect{ .x = prev.x, .y = prev.y + prev.h / 2 - 2, .w = prev.w, .h = 4 };
         try ui.addRect(track, C.COLOR_BUTTON);
@@ -83,6 +92,12 @@ pub fn checkbox(ui: *ui_mod.Ui, label: []const u8, value: *bool) !bool {
         toggled = true;
     }
     value.* = st.checkbox;
+    n.sem = .{
+        .role = .checkbox,
+        .name = try ui.allocator().dupe(u8, label),
+        .checked = value.*,
+        .actions = layout.Action.focus | layout.Action.press,
+    };
     if (prev.w > 0) {
         try ui.addRect(prev, C.COLOR_BUTTON);
         if (st.checkbox) {
@@ -135,7 +150,8 @@ pub fn listView(ui: *ui_mod.Ui, w: f32, rows: u32, items: []const []const u8, se
         var engaged_drag = false;
         if (ui.mouse_pressed and max_scroll > 0) {
             if (ui.mouse_x >= tx - 3 and ui.mouse_x <= tx + track_w + 3 and
-                ui.mouse_y >= thumb_y and ui.mouse_y <= thumb_y + thumb_h) {
+                ui.mouse_y >= thumb_y and ui.mouse_y <= thumb_y + thumb_h)
+            {
                 st.list.drag = true;
                 st.list.grab = ui.mouse_y - thumb_y;
                 engaged_drag = true;
@@ -172,6 +188,12 @@ pub fn listView(ui: *ui_mod.Ui, w: f32, rows: u32, items: []const []const u8, se
         }
     }
     sel.* = st.list.sel;
+    const sel_text = if (st.list.sel >= 0 and st.list.sel < items.len) items[@intCast(st.list.sel)] else "";
+    n.sem = .{
+        .role = .list,
+        .value = try ui.allocator().dupe(u8, sel_text),
+        .actions = layout.Action.focus | layout.Action.set_value,
+    };
 }
 
 /// Single-line text input. `buf` is a caller-owned []u8 used as storage;
@@ -219,7 +241,7 @@ pub fn textInput(ui: *ui_mod.Ui, w: f32, buf: []u8, hint: []const u8) ![]u8 {
                         .delete => {
                             if (st.text.cursor < st.text.len) {
                                 const c = st.text.cursor;
-                                @memcpy(st.text.buf[c..st.text.len - 1], st.text.buf[c + 1 .. st.text.len]);
+                                @memcpy(st.text.buf[c .. st.text.len - 1], st.text.buf[c + 1 .. st.text.len]);
                                 st.text.len -= 1;
                             }
                         },
@@ -269,6 +291,14 @@ pub fn textInput(ui: *ui_mod.Ui, w: f32, buf: []u8, hint: []const u8) ![]u8 {
             try ui.addRect(.{ .x = prev.x + 8 + tw, .y = prev.y + 5, .w = 2, .h = prev.h - 10 }, C.COLOR_TEXT);
         }
     }
+    const final_text = st.text.buf[0..st.text.len];
+    n.sem = .{
+        .role = .text_field,
+        .name = try ui.allocator().dupe(u8, hint),
+        .description = try ui.allocator().dupe(u8, hint),
+        .value = try ui.allocator().dupe(u8, final_text),
+        .actions = layout.Action.focus | layout.Action.set_value,
+    };
     return st.text.buf[0..st.text.len];
 }
 
@@ -283,6 +313,7 @@ pub fn tabs(ui: *ui_mod.Ui, labels: []const []const u8, sel: *i32) !void {
     n.gap = 4;
     n.h = .{ .fixed = lineH(ui) + 10 };
     n.w = .fit;
+    n.sem = .{ .role = .tab_list, .name = "tabs" };
     try ui.current().addChild(ui.allocator(), n);
     const kb = ui.beginFocusable(base_id);
     if (kb.focused) {
@@ -302,8 +333,14 @@ pub fn tabs(ui: *ui_mod.Ui, labels: []const []const u8, sel: *i32) !void {
             st.tabs = @intCast(i);
             ui.focus_index = kb.pos;
         }
+        const active = st.tabs == @as(i32, @intCast(i));
+        tn.sem = .{
+            .role = .tab,
+            .name = try ui.allocator().dupe(u8, lab),
+            .checked = active,
+            .actions = layout.Action.focus | layout.Action.press,
+        };
         if (prev.w > 0) {
-            const active = st.tabs == @as(i32, @intCast(i));
             try ui.addRect(prev, if (active) C.COLOR_BUTTON_ACTIVE else C.COLOR_BUTTON);
             const tw = (ui.atlas.measure(lab) catch 0) / ui.scale;
             try ui.addText(prev.x + (prev.w - tw) / 2, prev.y + prev.h - 7, lab, if (active) C.COLOR_VOID else C.COLOR_TEXT);
@@ -342,6 +379,9 @@ pub fn progress(ui: *ui_mod.Ui, w: f32, frac: f32) !void {
     n.w = .{ .fixed = w };
     n.h = .{ .fixed = 8 };
     try ui.current().addChild(ui.allocator(), n);
+    var pbuf: [32]u8 = undefined;
+    const ptext = std.fmt.bufPrint(&pbuf, "{d:.0}%", .{std.math.clamp(frac, 0, 1) * 100}) catch "";
+    n.sem = .{ .role = .progress_indicator, .value = try ui.allocator().dupe(u8, ptext) };
     const prev = ui.prev_rects.get(id) orelse zero_rect;
     if (prev.w > 0) {
         try ui.addRect(prev, C.COLOR_BUTTON);

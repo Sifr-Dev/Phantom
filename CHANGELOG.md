@@ -3,6 +3,40 @@
 All notable changes to Phantom. The format follows Keep a Changelog; versions
 are pre-1.0 and the public API is not stable yet (see `docs/GAPS.md`).
 
+## [0.3.0-rc.2] — 2025-09-09
+
+Second release candidate. Still pre-1.0: no stable API or ABI, no AT-SPI
+bridge, no complex-script shaping, and no GTK/Qt-parity performance claim.
+`docs/GAPS.md` is the ranked gap map and `docs/BENCH.md` the measured
+comparison.
+
+### Added
+
+- **Per-frame semantics ledger** (`src/ui/semantics.zig`). `Ui.end()` now
+  records every semantic widget with a stable content/path-hashed id, role,
+  name, description, value, logical bounds, focused/disabled/checked/expanded
+  state and supported actions. Decorative layout nodes are transparent, and
+  two snapshots (current + previous) are retained so an asynchronous reader
+  can finish one frame while the next is built. The widget kit declares roles
+  for panels, labels, buttons, sliders, checkboxes, lists, text fields, tabs
+  and progress bars; the window node is named from `Options.title`.
+- **`PHANTOM_A11Y_DUMP` JSON export** — `PHANTOM_A11Y_DUMP=<path>` writes the
+  current ledger as deterministic JSON after each frame (`=1` writes
+  `a11y.json`). It is a debugging/test data export, not a D-Bus bridge.
+- **6 ledger tests** covering role/parent/depth, focus and checked state,
+  transparent-node handling, id stability across identical frames and
+  appends, two-frame history, JSON escaping, the widget kit and the real
+  `Ui.end()` path. Suite is now **179 tests over 20 executables**.
+
+### Changed
+
+- Version bumped to `0.3.0-rc.2`.
+
+### Not claimed
+
+- Accessibility. There is still no AT-SPI/D-Bus client and no screen-reader
+  proof; the ledger is the data layer only.
+
 ## [0.3.0-rc.1] — 2025-09-09
 
 Release candidate for Phantom 0.3.0. The framework is still pre-1.0: no stable
