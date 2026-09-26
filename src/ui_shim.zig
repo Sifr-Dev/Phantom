@@ -5,4 +5,5 @@ test {
     _ = @import("ui/layout.zig");
     _ = @import("ui/ui_test.zig");
     _ = @import("ui/widgets_test.zig");
+    _ = @import("ui/semantics_test.zig");
 }

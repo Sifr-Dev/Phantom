@@ -17,7 +17,7 @@
 <p>
   <a href="https://github.com/Sifr-Dev/Phantom/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Sifr-Dev/Phantom/actions/workflows/ci.yml/badge.svg"></a>
   <img alt="Zig 0.17.1" src="https://img.shields.io/badge/ZIG-0.17.1-ffb86b?logo=zig&logoColor=white">
-  <img alt="اختبارات: 173 ناجحة" src="https://img.shields.io/badge/TESTS-173_PASSING-39c5cf">
+  <img alt="اختبارات: 179 ناجحة" src="https://img.shields.io/badge/TESTS-179_PASSING-39c5cf">
   <img alt="الترخيص: MIT" src="https://img.shields.io/badge/LICENSE-MIT-2ea043">
   <img alt="Linux x86_64" src="https://img.shields.io/badge/LINUX-x86__64-58a6ff?logo=linux&logoColor=white">
 </p>
@@ -135,7 +135,7 @@ zig build test
 zig build                      بناء الإطار والأدوات والأمثلة
 zig build run-hello            نافذة بها جولة كاملة في عناصر الواجهة؛ Esc للخروج
 zig build run                  إثبات سطح العرض (surface) مع واجهة تجريبية
-zig build test                 173 اختبارًا موزّعة على 20 ملف اختبار
+zig build test                 179 اختبارًا موزّعة على 20 ملف اختبار
 ./zig-out/bin/phantom doctor   التحقق من متطلبات الجهاز
 ```
 
@@ -352,7 +352,7 @@ app build.zig.zon ──► b.dependency("phantom") ──► .module("phantom")
 PHANTOM_SKIP_PERF_GATE=1 zig build test
 ```
 
-النتيجة المرصودة: رمز خروج 0، **173 اختبارًا ناجحًا، 0 فاشل**، موزّعة على 20 ملف
+النتيجة المرصودة: رمز خروج 0، **179 اختبارًا ناجحًا، 0 فاشل**، موزّعة على 20 ملف
 اختبار (بوابة إنتاجية VT المعتمدة على الآلة تُتخطى بـ `PHANTOM_SKIP_PERF_GATE`،
 كما في CI). وعمليات البناء:
 
@@ -436,7 +436,10 @@ Ryzen 7 7435HS، RTX 4060 Laptop، Wayland (umbriel)، Zig 0.17.1، Linux.
 
 ## القيود
 
-- **إمكانية الوصول:** لا جسر AT-SPI، ولا يُدَّعى دعم قارئات الشاشة.
+- **إمكانية الوصول:** لا جسر AT-SPI، ولا يُدَّعى دعم قارئات الشاشة. يوجد سجل
+  دلالات لكل إطار (الأدوار والأسماء والحالات والحدود والمعرّفات) وتصدير JSON
+  عبر `PHANTOM_A11Y_DUMP` كطبقة بيانات فقط؛ عميل D-Bus والأحداث وإثبات
+  Orca/Accerciser ما تزال غائبة.
 - **IME:** جلسة text-input-v3 وحقل النص يُترجمان ويجتازان اختبارات الوحدات، لكن
   دورة IME حيّة مع طريقة إدخال حقيقية لم تُتحقّق.
 - **تكرار المفاتيح:** مُنفَّذ ومُختبَر بالوحدات (المعدّل والتأخير من مدير
@@ -459,7 +462,8 @@ Ryzen 7 7435HS، RTX 4060 Laptop، Wayland (umbriel)، Zig 0.17.1، Linux.
 
 القائمة الحيّة القائمة على الأدلّة في `docs/GAPS.md`، وأبرز عناصرها:
 
-- جسر إمكانية وصول AT-SPI ودلالات قارئات الشاشة (لا يوجد جسر بعد).
+- جسر إمكانية وصول AT-SPI ودلالات قارئات الشاشة (يوجد سجل دلالات لكل إطار
+  وتصدير JSON، لكن لا جسر ولا إثبات لقارئ شاشة بعد).
 - إعادة الترتيب ثنائي الاتجاه وتشكيل النصوص المعقّدة (العربية والعبرية
   والهندية لا تُرسم صحيحًا اليوم).
 - تحقّق حيّ من دورة IME وتنسيق نص التركيب.

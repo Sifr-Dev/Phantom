@@ -16,6 +16,7 @@ pub const metrics = @import("framework/metrics.zig");
 pub const text_field = @import("framework/text_field.zig");
 pub const TextField = text_field.TextField;
 pub const ui = @import("ui/ui.zig");
+pub const semantics = @import("ui/semantics.zig");
 pub const widgets = @import("ui/widgets.zig");
 pub const layout = @import("ui/layout.zig");
 pub const motion = @import("ui/motion.zig");

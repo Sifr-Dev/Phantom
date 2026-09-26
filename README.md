@@ -5,7 +5,7 @@ A zero-dependency, Vulkan-native Linux application framework written from scratc
 <p>
   <a href="https://github.com/Sifr-Dev/Phantom/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Sifr-Dev/Phantom/actions/workflows/ci.yml/badge.svg"></a>
   <img alt="Zig 0.17.1" src="https://img.shields.io/badge/ZIG-0.17.1-ffb86b?logo=zig&logoColor=white">
-  <img alt="Tests: 173 passing" src="https://img.shields.io/badge/TESTS-173_PASSING-39c5cf">
+  <img alt="Tests: 179 passing" src="https://img.shields.io/badge/TESTS-179_PASSING-39c5cf">
   <img alt="License: MIT" src="https://img.shields.io/badge/LICENSE-MIT-2ea043">
   <img alt="Linux x86_64" src="https://img.shields.io/badge/LINUX-x86__64-58a6ff?logo=linux&logoColor=white">
 </p>
@@ -104,7 +104,7 @@ Two files, no installation, no environment variables:
     // development: a local checkout
     .phantom = .{ .path = "../Phantom" },
     // release: a pinned archive (zig fetch --save <url> prints the hash)
-    // .phantom = .{ .url = "https://…/phantom-0.3.0-rc.1.tar.gz", .hash = 0x… },
+    // .phantom = .{ .url = "https://…/phantom-0.3.0-rc.2.tar.gz", .hash = 0x… },
 },
 ```
 
@@ -130,7 +130,7 @@ Run on this host (Ryzen 7 7435HS, RTX 4060 Laptop, Wayland, Zig 0.17.1):
 PHANTOM_SKIP_PERF_GATE=1 zig build test
 ```
 
-Observed: exit 0, **173 tests passed, 0 failed**, across 20 test executables
+Observed: exit 0, **179 tests passed, 0 failed**, across 20 test executables
 (the machine-dependent VT throughput gate is skipped by `PHANTOM_SKIP_PERF_GATE`,
 as in CI). Builds:
 
@@ -213,7 +213,10 @@ nanoui comparisons remain in `docs/BENCH.md` with their own caveats.
 
 ## Limitations
 
-- **Accessibility:** no AT-SPI bridge; screen-reader support is not claimed.
+- **Accessibility:** there is no AT-SPI bridge and screen-reader support is not
+  claimed. A per-frame semantics ledger (roles, names, states, bounds, stable
+  ids) and a `PHANTOM_A11Y_DUMP` JSON export exist as the data layer; D-Bus
+  client, events and Orca/Accerciser proof are still missing.
 - **IME:** the text-input-v3 session and text field compile and pass unit tests,
   but a live IME round-trip against a real input method has not been verified.
 - **Key repeat:** implemented and unit-tested (rate/delay from the compositor,
@@ -236,7 +239,9 @@ nanoui comparisons remain in `docs/BENCH.md` with their own caveats.
 
 The living, evidence-based list is `docs/GAPS.md`; the headline items are:
 
-- AT-SPI accessibility bridge and screen-reader semantics (no bridge exists).
+- AT-SPI accessibility bridge and screen-reader semantics (a per-frame
+  semantics ledger and JSON export exist, but no bridge or screen-reader
+  proof).
 - Bidi reordering and complex-script shaping (Arabic/Hebrew/Indic are not
   rendered correctly today).
 - Live IME round-trip verification and preedit styling.
