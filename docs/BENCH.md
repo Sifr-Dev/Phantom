@@ -181,6 +181,29 @@ Raw JSON and the harness log are committed under `docs/bench/`
 - **No GPU-time claim.** `render_ms` remains vsync-wait dominated; there are
   no Vulkan timestamp queries yet, so no column above is GPU cost.
 
+### 0.3.0-rc.2 semantics-ledger recheck (single run)
+
+The rc.1 table above was recorded before the per-frame semantics ledger landed.
+That ledger walks every semantic node at `Ui.end()` (the labels scene declares
+300 labels, so 300 entries with a copied name each frame), so it must be priced
+in. This is **one** run, not a median of three, taken on the same host while
+other work was running; treat it as a regression check, not a replacement
+table. Raw JSON: `docs/bench/2025-09-09-rc2-labels.json`.
+
+| app | spawn→frame | frame p50 | frame p95 | frame p99 | CPU ms/frame | peak RSS | queue→present p50 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Phantom (Vulkan WSI) | 187.6 ms | 16.59 ms | 17.31 ms | 17.81 ms | 10.14 ms | 296.3 MB | 10.59 ms |
+| Phantom (wl_shm CPU) | 29.1 ms | 16.63 ms | 17.13 ms | 17.99 ms | 12.69 ms | 7.1 MB | 12.70 ms |
+| GTK4 4.24.2 | 325.7 ms | 16.63 ms | 16.77 ms | 18.61 ms | 31.55 ms | 434.4 MB | 9.32 ms |
+| Qt6 6.12.1 | 99.9 ms | 15.90 ms | 17.06 ms | 17.81 ms | 4.93 ms | 60.8 MB | 14.06 ms |
+
+Phantom's CPU/frame moved from 9.97 to 10.14 ms (+1.7 %), inside the ±10–20 %
+run-to-run noise this document already declares; startup and peak RSS are
+unchanged at the measurement's resolution. GTK4's spawn number moved much more
+(252 → 326 ms) in the same session, which is the clearest illustration that a
+single run is not a publishable comparison. No frame-pacing, CPU, memory or
+GPU-time claim is made from this recheck.
+
 ### Host conditions (why single-run numbers move)
 
 Measured on the same machine as the rest of this document (Ryzen 7 7435HS,
