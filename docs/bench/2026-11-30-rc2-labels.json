@@ -1,0 +1,182 @@
+{
+  "scene": "labels",
+  "warmup": 30,
+  "frames": 300,
+  "runs": 1,
+  "rows": [
+    {
+      "app": "phantom",
+      "runs": 1,
+      "frames": 330,
+      "spawn_to_first_frame_ms": 187.55606900231214,
+      "startup_ms": 181.735,
+      "cpu_ms_per_frame": 10.1392,
+      "rss_peak_kb": 303368.0,
+      "frame_p50_ms": 16.589,
+      "frame_p95_ms": 17.306,
+      "frame_p99_ms": 17.813,
+      "frame_max_ms": 18.924,
+      "latency_p50_ms": 10.593,
+      "latency_p95_ms": 11.331,
+      "latency_n": 101.0
+    },
+    {
+      "app": "phantom-software",
+      "runs": 1,
+      "frames": 330,
+      "spawn_to_first_frame_ms": 29.068732997984625,
+      "startup_ms": 25.978,
+      "cpu_ms_per_frame": 12.6889,
+      "rss_peak_kb": 7296.0,
+      "frame_p50_ms": 16.627,
+      "frame_p95_ms": 17.131,
+      "frame_p99_ms": 17.991,
+      "frame_max_ms": 22.718,
+      "latency_p50_ms": 12.7,
+      "latency_p95_ms": 13.01,
+      "latency_n": 101.0
+    },
+    {
+      "app": "gtk4",
+      "runs": 1,
+      "frames": 330,
+      "spawn_to_first_frame_ms": 325.6610099997488,
+      "startup_ms": 279.771,
+      "cpu_ms_per_frame": 31.5545,
+      "rss_peak_kb": 444820.0,
+      "frame_p50_ms": 16.626,
+      "frame_p95_ms": 16.768,
+      "frame_p99_ms": 18.609,
+      "frame_max_ms": 108.684,
+      "latency_p50_ms": 9.32,
+      "latency_p95_ms": 10.042,
+      "latency_n": 100.0
+    },
+    {
+      "app": "qt6",
+      "runs": 1,
+      "frames": 330,
+      "spawn_to_first_frame_ms": 99.87075300159631,
+      "startup_ms": 72.259,
+      "cpu_ms_per_frame": 4.9345,
+      "rss_peak_kb": 62268.0,
+      "frame_p50_ms": 15.9,
+      "frame_p95_ms": 17.058,
+      "frame_p99_ms": 17.811,
+      "frame_max_ms": 18.505,
+      "latency_p50_ms": 14.065,
+      "latency_p95_ms": 15.232,
+      "latency_n": 100.0
+    }
+  ],
+  "raw": {
+    "phantom": [
+      {
+        "wall_ms": 187.55606900231214,
+        "metrics": {
+          "tool": "phantom",
+          "frames": 330,
+          "startup_ms": 181.735,
+          "cpu_ms_per_frame": 10.1392,
+          "rss_peak_kb": 303368,
+          "rss_current_kb": 243856,
+          "frame_ms": {
+            "p50": 16.589,
+            "p95": 17.306,
+            "p99": 17.813,
+            "min": 15.112,
+            "max": 18.924
+          },
+          "latency_ms": {
+            "p50": 10.593,
+            "p95": 11.331,
+            "p99": 11.527,
+            "n": 101,
+            "posted": 101
+          }
+        }
+      }
+    ],
+    "phantom-software": [
+      {
+        "wall_ms": 29.068732997984625,
+        "metrics": {
+          "tool": "phantom",
+          "frames": 330,
+          "startup_ms": 25.978,
+          "cpu_ms_per_frame": 12.6889,
+          "rss_peak_kb": 7296,
+          "rss_current_kb": 3464,
+          "frame_ms": {
+            "p50": 16.627,
+            "p95": 17.131,
+            "p99": 17.991,
+            "min": 15.004,
+            "max": 22.718
+          },
+          "latency_ms": {
+            "p50": 12.7,
+            "p95": 13.01,
+            "p99": 13.413,
+            "n": 101,
+            "posted": 101
+          }
+        }
+      }
+    ],
+    "gtk4": [
+      {
+        "wall_ms": 325.6610099997488,
+        "metrics": {
+          "tool": "gtk4",
+          "frames": 330,
+          "startup_ms": 279.771,
+          "cpu_ms_per_frame": 31.5545,
+          "rss_peak_kb": 444820,
+          "rss_current_kb": 443504,
+          "frame_ms": {
+            "p50": 16.626,
+            "p95": 16.768,
+            "p99": 18.609,
+            "min": 16.425,
+            "max": 108.684
+          },
+          "latency_ms": {
+            "p50": 9.32,
+            "p95": 10.042,
+            "p99": 11.775,
+            "n": 100,
+            "posted": 100
+          }
+        }
+      }
+    ],
+    "qt6": [
+      {
+        "wall_ms": 99.87075300159631,
+        "metrics": {
+          "tool": "qt6",
+          "frames": 330,
+          "startup_ms": 72.259,
+          "cpu_ms_per_frame": 4.9345,
+          "rss_peak_kb": 62268,
+          "rss_current_kb": 62268,
+          "frame_ms": {
+            "p50": 15.9,
+            "p95": 17.058,
+            "p99": 17.811,
+            "min": 3.269,
+            "max": 18.505
+          },
+          "latency_ms": {
+            "p50": 14.065,
+            "p95": 15.232,
+            "p99": 16.029,
+            "n": 100,
+            "posted": 100
+          }
+        }
+      }
+    ]
+  }
+}
