@@ -4,7 +4,7 @@
 
 إطار عمل تطبيقات Linux أصلي، يعتمد على Vulkan، وبدون أي اعتماديات خارجية، مكتوب من الصفر بلغة Zig.
 
-**Negative** · مشروع من محفظة Negative · <a href="README.md">English</a> · <strong>العربية</strong>
+**Negative** · علامة المحفظة · <a href="README.md">English</a> · <strong>العربية</strong>
 
 <p>
   <a href="README.md"><img alt="Negative" src="assets/negative-mark.svg" width="34" height="34"></a>
@@ -24,7 +24,7 @@
 
 > المستودع: `https://github.com/Sifr-Dev/Phantom`. اسم الحزمة `.phantom`، والوحدات
 > `phantom` / `phantom-term` / `phantom-audio`، واسم أداة سطر الأوامر `phantom`.
-> Phantom اعتمادية وقت بناء فقط — التطبيق الذي يستخدمه يصبح ملفًا تنفيذيًا واحدًا
+> Phantom اعتمادية وقت بناء فقط: التطبيق الذي يستخدمه يصبح ملفًا تنفيذيًا واحدًا
 > مستقلًا، ولا يحتاج إلى تثبيت Phantom على جهاز التشغيل إطلاقًا.
 
 هذا المستند مكتوب من اليمين إلى اليسار؛ الأوامر والمسارات وأسماء المعرّفات تبقى
@@ -33,7 +33,8 @@
 ## ما هو Phantom
 
 Phantom إطار عمل واجهات مستخدم لـ Linux، أصلي بالكامل، مكتوب بلغة Zig 0.17.1.
-لا يرتبط بهما وقت البناء، بل يحمّلهما وقت التشغيل عبر `dlopen()`، ثم يرسم واجهة
+يحمل `libwayland-client` و`libvulkan.so.1` وقت التشغيل عبر `dlopen()` بدل ربطهما
+وقت البناء، ثم يرسم واجهة
 فورية الوضع (immediate-mode) عبر سلسلة مبادلة (swapchain) من نوع
 `VK_KHR_wayland_surface`، ويعود إلى التنقيط البرمجي
 عبر `wl_shm` عندما لا يتوفر أي برنامج تشغيل Vulkan (ICD).
@@ -44,37 +45,37 @@ Wayland، وارتباطات Vulkan، ومحلّل خطوط TrueType، والم�
 
 ## القدرات الحالية
 
-- **جلسة عرض Wayland عبر `dlopen()`** — `src/os/linux/wayland/wayland_client.zig`،
+- **جلسة عرض Wayland عبر `dlopen()`**: `src/os/linux/wayland/wayland_client.zig`،
   وجداول الواجهات المولّدة في `src/os/linux/wayland/wayland_tables.zig`؛ مغطّاة
   بـ `zig build test` (`WAYLAND_PROTOCOL_OK`).
-- **عرض واجهة المستخدم عبر Vulkan مع بديل برمجي** — `src/gpu/vulkan/swapchain.zig`،
+- **عرض واجهة المستخدم عبر Vulkan مع بديل برمجي**: `src/gpu/vulkan/swapchain.zig`،
   `src/gpu/vulkan/text.zig`، `src/gpu/vulkan/frame.zig`؛ اختبارات البكسل الدقيق
   تُصدر `GPU_FRAME_OK bytes=12288` و`GPU_TEXT_OK bytes=61440` داخل `zig build test`.
-- **محرّك TrueType من الصفر** — محلّل SFNT في `src/ui/text/font.zig`، ومنقّط
+- **محرّك TrueType من الصفر**: محلّل SFNT في `src/ui/text/font.zig`، ومنقّط
   بالمسح الخطي (scanline) في `src/ui/text/raster.zig`، وأطلس برصف الأرفف
   (shelf-packed) في `src/ui/text/atlas.zig`؛ يُبلّغ `zig build test` عن
   `TEXT_FONT_OK glyphs=2620 upem=2048` و`TEXT_RASTER_OK` على خط نظام حقيقي.
-- **واجهة فورية الوضع بتخطيط flexbox وعناصر جاهزة** — `src/ui/layout.zig`،
+- **واجهة فورية الوضع بتخطيط flexbox وعناصر جاهزة**: `src/ui/layout.zig`،
   `src/ui/ui.zig`، `src/ui/widgets.zig`؛ ويغطي `src/ui/widgets_test.zig` (12 اختبارًا)
   التبويبات والتركيز والتلميحات والقوائم وأشرطة التمرير وتحرير النص.
-- **مكدّس الطرفية** — محلّل VT، والشبكة (grid)، وبروتوكول لوحة مفاتيح kitty،
+- **مكدّس الطرفية**: محلّل VT، والشبكة (grid)، وبروتوكول لوحة مفاتيح kitty،
   وPTY، وخادم وبروتوكول JSON السلكي تحت `src/term/`؛ تختبره
   `src/term/term_test.zig` واختبارات e2e (`E2E_SPAWN_OK` و`SERVER_CAPTURE_OK`).
-- **مخرج صوتي** — `src/audio/sink.zig` بواجهات خلفية null وWAV-capture وALSA
+- **مخرج صوتي**: `src/audio/sink.zig` بواجهات خلفية null وWAV-capture وALSA
   وPulse تُحمّل عبر `dlopen`؛ ويضم `src/audio/sink_test.zig` (8 اختبارات) دورة
   WAV كاملة وتخطيًا نظيفًا عند غياب خادم الصوت.
-- **إطار التطبيق وأداة سطر الأوامر** — `src/framework/runtime.zig`،
+- **إطار التطبيق وأداة سطر الأوامر**: `src/framework/runtime.zig`،
   `src/framework/input.zig`، ونموذج حقل النص وIME، وتكرار المفاتيح على جانب
   العميل وفق `wl_keyboard.repeat_info` (`src/framework/key_repeat.zig`، عشرة
   اختبارات وحدة)؛ والأوامر `phantom new` و`phantom doctor` والقالب المولّد
   موثّقة ومُختبرة في `docs/GETTING_STARTED.md`.
-- **قياس اختياري داخل العملية** — `PHANTOM_METRICS_JSON` يسجّل فترات الإطارات
+- **قياس اختياري داخل العملية**: `PHANTOM_METRICS_JSON` يسجّل فترات الإطارات
   وزمن CPU وذاكرة RSS ومئينات زمن الطابور حتى العرض؛ و`PHANTOM_TRACE_STARTUP=1`
   يطبع مراحل الإقلاع؛ ويشغّل `tools/bench/` المشهد نفسه في Phantom وGTK4 وQt6
   خلف مدير تركيبات headless خاص.
-- **بوابة لقطة مرجعية حتمية (snapshot)** — `zig build snapshot` يعيد توليد الإطار
+- **بوابة لقطة مرجعية حتمية (snapshot)**: `zig build snapshot` يعيد توليد الإطار
   البرمجي ويقارنه بـ `tests/golden/hello.sha256`.
-- **صفر اعتماديات أدوات على مستوى الربط** — يُظهر `ldd` على تطبيق مبني محمّل C
+- **صفر اعتماديات أدوات على مستوى الربط**: يُظهر `ldd` على تطبيق مبني محمّل C
   والمكتبة القياسية فقط؛ أما Wayland وVulkan فيُحلّان وقت التشغيل
   (`src/gpu/vulkan/loader.zig`).
 
@@ -102,8 +103,8 @@ Wayland، وارتباطات Vulkan، ومحلّل خطوط TrueType، والم�
 git clone https://github.com/Sifr-Dev/Phantom.git Phantom
 cd Phantom
 zig build                      # zig-out/bin/{phantom-surface,phantom-hello,phantom}
-zig build test                 # unit and integration tests
-./zig-out/bin/phantom doctor   # Zig + Wayland + Vulkan + fonts
+zig build test                 # اختبارات الوحدة والتكامل
+./zig-out/bin/phantom doctor   # Zig وWayland وVulkan والخطوط
 ```
 
 بعد البناء يمكنك توليد تطبيق جديد يعتمد على نسخة العمل هذه:
@@ -111,7 +112,7 @@ zig build test                 # unit and integration tests
 ```sh
 cd ..
 ./Phantom/zig-out/bin/phantom new my-app --path ./Phantom
-cd my-app && zig build run     # a window; Esc quits
+cd my-app && zig build run     # نافذة؛ Esc للخروج
 ```
 
 يطلب `phantom new` مصدر اعتمادية صريحًا: `--path <checkout>` للتطوير، أو
@@ -156,9 +157,9 @@ PHANTOM_DUMP_FRAME=/tmp/frame.ppm PHANTOM_MAX_FRAMES=5 ./zig-out/bin/phantom-hel
 ```zig
 // build.zig.zon
 .dependencies = .{
-    // development: a local checkout
+    // للتطوير: نسخة محلية
     .phantom = .{ .path = "../Phantom" },
-    // release: a pinned archive (zig fetch --save <url> prints the hash)
+    // للإصدار: أرشيف مثبَّت (يطبع zig fetch --save <url> البصمة)
     // .phantom = .{ .url = "https://…/phantom-0.2.0.tar.gz", .hash = 0x… },
 },
 ```
@@ -188,7 +189,7 @@ pub const App = struct {
     pub fn onEvent(self: *App, rt: *phantom.runtime.Runtime, ev: phantom.input.Event) void {
         _ = self;
         _ = rt;
-        _ = ev; // keys, wheel, mouse, resize, paste, close, focus
+        _ = ev; // المفاتيح، وعجلة الفأرة، والفأرة، وتغيير الحجم، واللصق، والإغلاق، والتركيز
     }
 
     pub fn onFrame(self: *App, rt: *phantom.runtime.Runtime) !void {
@@ -209,7 +210,7 @@ pub fn main(init: std.process.Init.Minimal) !void {
 
 الإطار لا يرسم شيئًا إلا عندما تطلبه: العناصر تُرسم عبر مسار المربعات (quads)
 نفسه المستخدم في كل شيء آخر. لا يوجد DOM افتراضي، ولا مصالحة (reconcile)، ولا
-توقّف لجمع القمامة، ولا خيط خفي داخل الإطار — `onFrame` هو نداء الرسم الخاص بك.
+توقّف لجمع القمامة، ولا خيط خفي داخل الإطار؛ و`onFrame` هو نداء الرسم الخاص بك.
 
 ### التهيئة: `phantom.runtime.Options`
 
@@ -319,12 +320,12 @@ docs/                        البدء، المعمارية، الداخل، ا
    الأبيض المحجوز، وكل نص إلى مربعات لكل محرف (uv داخل مستطيل الأطلس).
 3. `GpuText.render()` يملأ مخزن الرؤوس المعيّن، ويسجّل تمريرة رسم واحدة، ثم حاجزًا
    (barrier)، ثم `vkCmdCopyImageToBuffer`، ثم يُرسل وينتظر السياج (fence).
-4. `@memcpy(shm_buf.pixels, pipe.pixels())` — الشيدر يخزّن BGRA، فتكون بايتات
+4. `@memcpy(shm_buf.pixels, pipe.pixels())`؛ الشيدر يخزّن BGRA، فتكون بايتات
    المضيف مطابقة تمامًا لـ wl_shm ARGB8888 في ترتيب little-endian.
 5. wl_surface attach + damage + commit + frame callback.
 
 **البديل البرمجي:** عند غياب ICD لـ Vulkan أو غياب الخط، تُنقّط الواجهة نفسها
-على المعالج (رسم الأطلس إلى مخزن `shm`) — نفس أوامر الرسم ونفس التخطيط.
+على المعالج (رسم الأطلس إلى مخزن `shm`)، بأوامر الرسم والتخطيط نفسيهما.
 
 ### نموذج الاعتمادية
 
@@ -346,13 +347,13 @@ app build.zig.zon ──► b.dependency("phantom") ──► .module("phantom")
 
 ## التحقق والاختبار
 
-شُغّل على هذا الجهاز (Ryzen 7 7435HS، RTX 4060 Laptop، Wayland، Zig 0.17.1):
+شُغّل على العتاد التالي (Ryzen 7 7435HS، RTX 4060 Laptop، Wayland، Zig 0.17.1):
 
 ```sh
 PHANTOM_SKIP_PERF_GATE=1 zig build test
 ```
 
-النتيجة المرصودة: رمز خروج 0، **179 اختبارًا ناجحًا، 0 فاشل**، موزّعة على 20 ملف
+النتيجة: رمز خروج 0، **179 اختبارًا ناجحًا، 0 فاشل**، موزّعة على 20 ملف
 اختبار (بوابة إنتاجية VT المعتمدة على الآلة تُتخطى بـ `PHANTOM_SKIP_PERF_GATE`،
 كما في CI). وعمليات البناء:
 
@@ -362,7 +363,7 @@ zig build -Doptimize=ReleaseSafe
 zig build -Doptimize=ReleaseFast
 ```
 
-الثلاثة تُرجع 0 على هذا الجهاز. يشغّل CI أمر الاختبار نفسه مرتين: مرة على
+الثلاثة تُرجع 0 على العتاد المذكور. يشغّل CI أمر الاختبار نفسه مرتين: مرة على
 مشغّل مشترك بلا GPU، ومرة على lavapipe مع `VK_LAYER_KHRONOS_validation`؛
 والاختبارات الخاصة بـ GPU تُتخطى بصراحة عند غياب ICD. انظر
 `.github/workflows/ci.yml`.
@@ -370,7 +371,7 @@ zig build -Doptimize=ReleaseFast
 ### إثبات الاعتمادية والتسمية
 
 ```sh
-zig build verify          # tests + check-name + check-standalone + consumer
+zig build verify          # الاختبارات وcheck-name وcheck-standalone والمستهلك
 ```
 
 يشغّل `verify` مجموعات الاختبار، ويفشل إذا بقي اسم المنتج المتقاعد، ويتحقق من أن
@@ -405,7 +406,7 @@ Ryzen 7 7435HS، RTX 4060 Laptop، Wayland (umbriel)، Zig 0.17.1، Linux.
 
 إيقاع الإطارات متعادل عند المزامنة العمودية؛ وPhantom يقلع أسرع من GTK4 وأبطأ
 من Qt6 بنحو خمسة أضعاف؛ وكلفة الإطار على CPU نحو ضعف Qt6 وثلث GTK4 تقريبًا؛
-وذاكرة مسار Vulkan هي حدّ برنامج التشغيل على هذا الجهاز (المشهد نفسه بلا Vulkan
+وذاكرة مسار Vulkan هي حدّ برنامج التشغيل على هذا العتاد (المشهد نفسه بلا Vulkan
 يستهلك 6.8 MB) لكنها أسوأ صف في الجدول. لا يُدَّعى تفوّق ولا تكافؤ في الأداء، ولا
 تُقدَّم أي كلفة GPU قبل توفّر استعلامات الطوابع الزمنية؛ فـ`render_ms` يغلب عليه
 انتظار المزامنة العمودية. مقارنات nanoui السابقة باقية في `docs/BENCH.md` بحدودها.
@@ -414,10 +415,10 @@ Ryzen 7 7435HS، RTX 4060 Laptop، Wayland (umbriel)، Zig 0.17.1، Linux.
 
 اتبع هذا الترتيب عند حدوث مشكلة:
 
-1. `./zig-out/bin/phantom doctor` — للتحقق من متطلبات الجهاز (Zig، مقبس Wayland،
+1. `./zig-out/bin/phantom doctor`: للتحقق من متطلبات الجهاز (Zig، مقبس Wayland،
    `libvulkan`، الخط، ICD)؛ يُطبع ما هو ناقص.
-2. شغّل مع `WAYLAND_DEBUG=1` — تُظهر أخطاء بروتوكول Wayland على مستوى السلك.
-3. `PHANTOM_FORCE_SOFTWARE=1` — يستبعد مشاكل GPU أو برنامج التشغيل.
+2. شغّل مع `WAYLAND_DEBUG=1`: تُظهر أخطاء بروتوكول Wayland على مستوى السلك.
+3. `PHANTOM_FORCE_SOFTWARE=1`: يستبعد مشاكل GPU أو برنامج التشغيل.
 4. عند الفشل في CI أو على خادم بلا شاشة: تحقق من `WAYLAND_DISPLAY` و`XDG_RUNTIME_DIR`،
    واستخدم `PHANTOM_MAX_FRAMES` لتشغيل محدود، وتذكّر أن اختبارات GPU تُتخطى عند
    غياب ICD (التخطي ليس دليلًا على صحة مسار GPU).
@@ -482,10 +483,10 @@ Ryzen 7 7435HS، RTX 4060 Laptop، Wayland (umbriel)، Zig 0.17.1، Linux.
 
 ## النظام البيئي
 
-- **Janus** (`Sifr-Dev/janus`) — طرفية أصلية على GPU مبنية على هذا الإطار.
-- **Nebula** (`Sifr-Dev/nebula`) — محرّك/مضاعف طرفيات مبني على هذا الإطار.
-- **Nocturne** (`Sifr-Dev/nocturne`) — مشغّل FLAC بلا اتصال مبني على هذا الإطار.
-- **PhantomDesk** (`Sifr-Dev/PhantomDesk`) — المستودع المدمج الأقدم للتطبيقات؛
+- **Janus** (`Sifr-Dev/janus`): طرفية أصلية على GPU مبنية على هذا الإطار.
+- **Nebula** (`Sifr-Dev/nebula`): محرّك/مضاعف طرفيات مبني على هذا الإطار.
+- **Nocturne** (`Sifr-Dev/nocturne`): مشغّل FLAC بلا اتصال مبني على هذا الإطار.
+- **PhantomDesk** (`Sifr-Dev/PhantomDesk`): المستودع المدمج الأقدم للتطبيقات؛
   **مُستبدل ومؤرشف**، وتطبيقاته الآن في المستودعات الثلاثة أعلاه، وما بقي من
   توثيقه مدموج في Phantom.
 
@@ -503,10 +504,10 @@ Ryzen 7 7435HS، RTX 4060 Laptop، Wayland (umbriel)، Zig 0.17.1، Linux.
   [`docs/BENCH.md`](docs/BENCH.md)، [`docs/LANDSCAPE.md`](docs/LANDSCAPE.md)،
   [`docs/REFERENCE_APPS.md`](docs/REFERENCE_APPS.md)،
   [`docs/decision-records/`](docs/decision-records/).
-- [`README.md`](README.md) — النسخة الإنجليزية من هذا الملف.
+- [`README.md`](README.md): النسخة الإنجليزية من هذا الملف.
 
 النسخة الإنجليزية هي المرجع عند أي اختلاف في الصياغة.
 
 ## الترخيص
 
-MIT — انظر `LICENSE`. مبني من الصفر.
+MIT، انظر `LICENSE`. مبني من الصفر.
