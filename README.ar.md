@@ -295,6 +295,49 @@ phantom version                                                طباعة الإ
 phantom doctor: OK — this machine can build and run phantom apps.
 ```
 
+## التحقق والاختبار
+
+شُغّل على العتاد التالي (Ryzen 7 7435HS، RTX 4060 Laptop، Wayland، Zig 0.17.1):
+
+```sh
+PHANTOM_SKIP_PERF_GATE=1 zig build test
+```
+
+النتيجة: رمز خروج 0، **179 اختبارًا ناجحًا، 0 فاشل**، موزّعة على 20 ملف
+اختبار (بوابة إنتاجية VT المعتمدة على الآلة تُتخطى بـ `PHANTOM_SKIP_PERF_GATE`،
+كما في CI). وعمليات البناء:
+
+```sh
+zig build
+zig build -Doptimize=ReleaseSafe
+zig build -Doptimize=ReleaseFast
+```
+
+الثلاثة تُرجع 0 على العتاد المذكور. يشغّل CI أمر الاختبار نفسه مرتين: مرة على
+مشغّل مشترك بلا GPU، ومرة على lavapipe مع `VK_LAYER_KHRONOS_validation`؛
+والاختبارات الخاصة بـ GPU تُتخطى بصراحة عند غياب ICD. انظر
+`.github/workflows/ci.yml`.
+
+### إثبات الاعتمادية والتسمية
+
+```sh
+zig build verify          # الاختبارات وcheck-name وcheck-standalone والمستهلك
+```
+
+يشغّل `verify` مجموعات الاختبار، ويفشل إذا بقي اسم المنتج المتقاعد، ويتحقق من أن
+الملفات المبنية تربط مكتبات النظام فقط، ويبني ويشغّل مشروع المستهلك الخارجي في
+`tests/consumer/`. مخرجات `ldd` المسجّلة والفحوص الدقيقة موجودة في
+`docs/GETTING_STARTED.md` §5 و`docs/ARCHITECTURE.md` (قسم Consuming Phantom).
+
+### بوابة اللقطة الحتمية
+
+`zig build snapshot` يعيد توليد الإطار البرمجي بمتغيّرات
+`PHANTOM_FORCE_SOFTWARE=1 PHANTOM_DUMP_FRAME=<frame.ppm> PHANTOM_MAX_FRAMES=3`
+ثم يقارن بصمته بـ `tests/golden/hello.sha256` باستخدام `snapdiff check`؛
+رمز الخروج 0 يعني التطابق. إذا غيّرت الخط أو المنقّط أو افتراضيات السمة،
+أعد توليد اللقطة بـ `snapdiff write`، وافحص الإطار، ووثّق التغيير البصري المقصود
+قبل الإيداع. تتطلب البوابة جلسة Wayland، فهي بوابة محلية لا خطوة CI بلا واجهة.
+
 ## المعمارية والتنفيذ
 
 ```text
@@ -345,48 +388,14 @@ app build.zig.zon ──► b.dependency("phantom") ──► .module("phantom")
 يُحمّل بـ `dlopen`)، وICD لـ Vulkan في مسار GPU. والوحدتان `phantom-term`
 و`phantom-audio` تتبعان القاعدة نفسها.
 
-## التحقق والاختبار
+## النظام البيئي
 
-شُغّل على العتاد التالي (Ryzen 7 7435HS، RTX 4060 Laptop، Wayland، Zig 0.17.1):
-
-```sh
-PHANTOM_SKIP_PERF_GATE=1 zig build test
-```
-
-النتيجة: رمز خروج 0، **179 اختبارًا ناجحًا، 0 فاشل**، موزّعة على 20 ملف
-اختبار (بوابة إنتاجية VT المعتمدة على الآلة تُتخطى بـ `PHANTOM_SKIP_PERF_GATE`،
-كما في CI). وعمليات البناء:
-
-```sh
-zig build
-zig build -Doptimize=ReleaseSafe
-zig build -Doptimize=ReleaseFast
-```
-
-الثلاثة تُرجع 0 على العتاد المذكور. يشغّل CI أمر الاختبار نفسه مرتين: مرة على
-مشغّل مشترك بلا GPU، ومرة على lavapipe مع `VK_LAYER_KHRONOS_validation`؛
-والاختبارات الخاصة بـ GPU تُتخطى بصراحة عند غياب ICD. انظر
-`.github/workflows/ci.yml`.
-
-### إثبات الاعتمادية والتسمية
-
-```sh
-zig build verify          # الاختبارات وcheck-name وcheck-standalone والمستهلك
-```
-
-يشغّل `verify` مجموعات الاختبار، ويفشل إذا بقي اسم المنتج المتقاعد، ويتحقق من أن
-الملفات المبنية تربط مكتبات النظام فقط، ويبني ويشغّل مشروع المستهلك الخارجي في
-`tests/consumer/`. مخرجات `ldd` المسجّلة والفحوص الدقيقة موجودة في
-`docs/GETTING_STARTED.md` §5 و`docs/ARCHITECTURE.md` (قسم Consuming Phantom).
-
-### بوابة اللقطة الحتمية
-
-`zig build snapshot` يعيد توليد الإطار البرمجي بمتغيّرات
-`PHANTOM_FORCE_SOFTWARE=1 PHANTOM_DUMP_FRAME=<frame.ppm> PHANTOM_MAX_FRAMES=3`
-ثم يقارن بصمته بـ `tests/golden/hello.sha256` باستخدام `snapdiff check`؛
-رمز الخروج 0 يعني التطابق. إذا غيّرت الخط أو المنقّط أو افتراضيات السمة،
-أعد توليد اللقطة بـ `snapdiff write`، وافحص الإطار، ووثّق التغيير البصري المقصود
-قبل الإيداع. تتطلب البوابة جلسة Wayland، فهي بوابة محلية لا خطوة CI بلا واجهة.
+- **Janus** (`Sifr-Dev/janus`): طرفية أصلية على GPU مبنية على هذا الإطار.
+- **Nebula** (`Sifr-Dev/nebula`): محرّك/مضاعف طرفيات مبني على هذا الإطار.
+- **Nocturne** (`Sifr-Dev/nocturne`): مشغّل FLAC بلا اتصال مبني على هذا الإطار.
+- **PhantomDesk**: المستودع المدمج الأقدم للتطبيقات، وقد أُوقف. تطبيقاته الآن في
+  المستودعات الثلاثة أعلاه، وما بقي من توثيقه مدموج في Phantom. ولم يبق منه
+  مستودع مستقل، ولا يتلقّى عملًا جديدًا.
 
 ## القياسات والأداء
 
@@ -480,15 +489,6 @@ Ryzen 7 7435HS، RTX 4060 Laptop، Wayland (umbriel)، Zig 0.17.1، Linux.
 `git archive`، فيكون `build.zig.zon` في جذر الأرشيف) مع بصمة SHA-256 تُنشر مع
 إصدار GitHub. ويسجّل `zig fetch --save <archive-url>` بصمة الحزمة للمستهلكين.
 ولا يَعِد أي إصدار 0.x باستقرار API أو ABI.
-
-## النظام البيئي
-
-- **Janus** (`Sifr-Dev/janus`): طرفية أصلية على GPU مبنية على هذا الإطار.
-- **Nebula** (`Sifr-Dev/nebula`): محرّك/مضاعف طرفيات مبني على هذا الإطار.
-- **Nocturne** (`Sifr-Dev/nocturne`): مشغّل FLAC بلا اتصال مبني على هذا الإطار.
-- **PhantomDesk** (`Sifr-Dev/PhantomDesk`): المستودع المدمج الأقدم للتطبيقات؛
-  **مُستبدل ومؤرشف**، وتطبيقاته الآن في المستودعات الثلاثة أعلاه، وما بقي من
-  توثيقه مدموج في Phantom.
 
 ## التوثيق
 
