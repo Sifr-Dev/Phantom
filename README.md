@@ -183,10 +183,9 @@ decisions with their evidence.
 - **Janus** (`Sifr-Dev/janus`) — GPU-native terminal built on this framework.
 - **Nebula** (`Sifr-Dev/nebula`) — terminal multiplexer/engine built on this framework.
 - **Nocturne** (`Sifr-Dev/nocturne`) — offline FLAC player built on this framework.
-- **PhantomDesk** (`Sifr-Dev/PhantomDesk`) — the earlier combined apps repository.
-  It is **superseded and archived**; its apps now live in the three repositories
-  above, and its remaining documentation is folded into Phantom. PhantomDesk is
-  not a separate product and receives no new work.
+- **PhantomDesk** — the earlier combined apps repository, retired. Its apps now
+  live in the three repositories above, and its remaining documentation is folded
+  into Phantom. PhantomDesk is not a separate product and receives no new work.
 
 ## Benchmarks
 
