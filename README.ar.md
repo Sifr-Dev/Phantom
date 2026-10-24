@@ -7,7 +7,7 @@
 **Negative** · علامة المحفظة · <a href="README.md">English</a> · <strong>العربية</strong>
 
 <p>
-  <a href="README.md"><img alt="Negative" src="assets/negative-mark.svg" width="34" height="34"></a>
+  <a href="README.md"><img alt="Sifr" src="assets/mark.svg" width="34" height="34"></a>
   <br>
   <sub><a href="README.md">English</a> · العربية</sub>
 </p>
