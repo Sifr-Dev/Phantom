@@ -11,7 +11,7 @@ A zero-dependency, Vulkan-native Linux application framework written from scratc
 </p>
 
 <p>
-  <a href="README.ar.md"><img alt="Negative" src="assets/negative-mark.svg" width="34" height="34"></a>
+  <a href="README.ar.md"><img alt="Sifr" src="assets/mark.svg" width="34" height="34"></a>
   <br>
   <sub><strong>Negative</strong> · portfolio mark · <a href="README.ar.md">العربية</a> · <strong>English</strong></sub>
 </p>
