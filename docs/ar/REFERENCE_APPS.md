@@ -7,7 +7,7 @@
 </div>
 
 <p>
-  <img alt="Negative" src="../../assets/mark.svg" width="34" height="34">
+  <img alt="Sifr" src="../../assets/mark.svg" width="34" height="34">
 </p>
 
 بحث سُجّل قبل أي قرار معماري، حتى يكون التصميم متعمَّدًا لا عرضيًا.

@@ -4,7 +4,7 @@
 
 إطار عمل تطبيقات Linux أصلي، يعتمد على Vulkan، وبدون أي اعتماديات خارجية، مكتوب من الصفر بلغة Zig.
 
-**Negative** · علامة المحفظة · <a href="README.md">English</a> · <strong>العربية</strong>
+**Sifr** · علامة المحفظة · <a href="README.md">English</a> · <strong>العربية</strong>
 
 <p>
   <a href="README.md"><img alt="Sifr" src="assets/mark.svg" width="34" height="34"></a>
