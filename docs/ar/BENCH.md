@@ -153,6 +153,6 @@ cd hillclimb && zig build run -- --scene text,boxes,dashboard --only nanoui
   تُعتبر الانحرافات ±10–20% ضجيجًا، وتُقارن الصفوف داخل الجلسة نفسها.
 
 ```sh
-/home/sifr/Workspaces/negative-build/bin/with-build-lock zig build -Doptimize=ReleaseFast
+zig build -Doptimize=ReleaseFast
 tools/bench/run.sh --runs 3 --json bench-out/latest.json
 ```
