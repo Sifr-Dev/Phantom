@@ -13,7 +13,7 @@ A zero-dependency, Vulkan-native Linux application framework written from scratc
 <p>
   <a href="README.ar.md"><img alt="Sifr" src="assets/mark.svg" width="34" height="34"></a>
   <br>
-  <sub><strong>Negative</strong> · portfolio mark · <a href="README.ar.md">العربية</a> · <strong>English</strong></sub>
+  <sub><strong>Sifr</strong> · portfolio mark · <a href="README.ar.md">العربية</a> · <strong>English</strong></sub>
 </p>
 
 > Repository: `https://github.com/Sifr-Dev/Phantom`. Package `.phantom`, modules
