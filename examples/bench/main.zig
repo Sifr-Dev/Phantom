@@ -1,10 +1,10 @@
-//! phantom-bench — hillclimb-style benchmark for the phantom framework.
+//! phantom-bench: hillclimb-style benchmark for the phantom framework.
 //!
 //! Scenes (nanoui-compatible, same-party comparisons):
 //!   text       300 labels whose numbers change every frame   (17x18 grid)
 //!   labels     300 labels in a 20x15 grid (the cross-toolkit scene: the GTK4
 //!              and Qt6 reference programs in tools/bench/ draw the same grid)
-//!   boxes      600 moving, color-cycling rects               (no radius/shadow yet)
+//!   boxes      600 moving, color-cycling rects with shadows
 //!   dashboard  12 cards: title, big number, progress bar     (4x3)
 //!
 //! Protocol per invocation: `--warmup N` frames ignored, then `--frames M`

@@ -1,5 +1,5 @@
 //! PTY spawn: openpty + fork + login_tty + exec. Master fd is nonblocking.
-//! Pure libc/syscalls — no libutil dependency.
+//! Pure libc/syscalls: no libutil dependency.
 const std = @import("std");
 
 // glibc >= 2.34 ships these in libc proper (formerly libutil); we link libc.

@@ -3,8 +3,8 @@
 //! Wayland pushes `wl_keyboard.repeat_info(rate, delay)` and expects the
 //! client to synthesise repeated key events; the compositor never sends
 //! them. Until this module existed Phantom ignored that event, so holding
-//! Backspace deleted one character and holding an arrow key moved one cell —
-//! the most visible text-editing defect the framework had.
+//! Backspace deleted one character and holding an arrow key moved one cell,
+//! the most visible text-editing defect the framework had at the time.
 //!
 //! The scheduler is a pure state machine over an explicit clock so it can be
 //! tested without a compositor: `press` arms it, `release`/`reset` disarm it,

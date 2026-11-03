@@ -1,4 +1,4 @@
-//! WAV-file capture sink — writes interleaved PCM to a RIFF/WAVE file.
+//! WAV-file capture sink: writes interleaved PCM to a RIFF/WAVE file.
 //!
 //! Used by tests to round-trip frames through the real Sink contract and
 //! verify the bytes that would have reached the device. The 44-byte header is

@@ -5,15 +5,15 @@
 # Phantom. The old name is not kept as an alias for compatibility, so a stray
 # occurrence is a defect rather than a style question.
 #
-# The retired token is assembled from two pieces below so that this checker —
-# which is itself a tracked file — contains no occurrence to find.
+# The retired token is assembled from two pieces below so that this checker,
+# which is itself a tracked file, contains no occurrence to find.
 set -eu
 
 cd "$(dirname "$0")/.."
 
 legacy=$(printf 'ci%sher' 'p')
 status=0
-fail() { echo "check-name: FAIL — $*" >&2; status=1; }
+fail() { echo "check-name: FAIL: $*" >&2; status=1; }
 
 # 1. No tracked file may mention the retired name.
 hits=$(git grep -Ini -e "$legacy" -- . || true)
@@ -40,6 +40,6 @@ grep -q 'root_source_file = b.path("src/phantom.zig")' build.zig ||
     fail "the \"phantom\" module is not rooted at src/phantom.zig"
 
 if [ "$status" -eq 0 ]; then
-    echo "check-name: OK — Phantom identity, no retired product name in tracked files"
+    echo "check-name: OK. Phantom identity, no retired product name in tracked files"
 fi
 exit "$status"

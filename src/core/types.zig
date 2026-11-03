@@ -6,7 +6,7 @@ const std = @import("std");
 
 /// Zero-initialize a value of any type (bytes set to 0). Used to build
 /// partially-initialized structs (device handles, GPU resources) whose
-/// remaining fields are all assigned before use — avoids `undefined`
+/// remaining fields are all assigned before use, which avoids `undefined`
 /// bases, which leak stack garbage in ReleaseFast/ReleaseSmall.
 /// NOTE: pointer fields become null bit patterns; they must be written
 /// before any read. All Vulkan/Wayland handle out-params satisfy this.
