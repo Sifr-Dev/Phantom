@@ -266,7 +266,7 @@ pub const Server = struct {
     }
 
     /// Heap-owned string Value. reply() frees the whole tree, so literals
-    /// must never appear as .str payloads — always dupe.
+    /// must never appear as .str payloads; always dupe.
     fn vstr(self: *Server, s: []const u8) !json.Value {
         return .{ .str = try self.allocator.dupe(u8, s) };
     }
@@ -422,7 +422,7 @@ pub const Server = struct {
         const rows: u32 = @intFromFloat(numOr(v, "rows", 24));
         p.pty.resize(cols, rows);
         // recreate the grid at the new size (content is reflowed by the shell
-        // via SIGWINCH; prior cells are dropped — documented limitation)
+        // via SIGWINCH; prior cells are dropped, a documented limitation)
         p.grid.deinit();
         p.grid = try grid_mod.Grid.init(self.allocator, cols, rows);
         p.parser = .{};
@@ -452,7 +452,7 @@ pub const Server = struct {
         const p = self.findPane(id) orelse return self.replyErr(c, "no such pane");
         c.attach_pane = id;
         const b64 = try json.base64Encode(self.allocator, p.replay.items);
-        // NOTE: no defer free — reply() frees the value tree, which owns b64
+        // NOTE: no defer free; reply() frees the value tree, which owns b64
         const e = try self.makeObj(&[_]json.Value.Entry{ .{ .key = "ok", .value = .{ .bool = true } }, .{ .key = "event", .value = try self.vstr("attach") }, .{ .key = "pane", .value = .{ .num = @floatFromInt(id) } }, .{ .key = "cols", .value = .{ .num = @floatFromInt(p.grid.cols) } }, .{ .key = "rows", .value = .{ .num = @floatFromInt(p.grid.rows) } }, .{ .key = "replay", .value = .{ .str = b64 } }, .{ .key = "alive", .value = .{ .bool = p.alive } } });
         try self.reply(c, .{ .obj = e });
     }
@@ -808,7 +808,7 @@ fn sockReadResponse(fd: i32, allocator: std.mem.Allocator, timeout_ms: i32) !?[]
     return null;
 }
 
-test "server e2e over real socket: spawn, run --wait, capture, close, ls — server survives close" {
+test "server e2e over real socket: spawn, run --wait, capture, close, ls: server survives close" {
     const alloc = std.testing.allocator;
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();

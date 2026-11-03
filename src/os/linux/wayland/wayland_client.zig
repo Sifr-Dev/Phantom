@@ -1,4 +1,4 @@
-//! Wayland client for Phantom — dlopen'd libwayland-client + libxkbcommon.
+//! Wayland client for Phantom: dlopen'd libwayland-client + libxkbcommon.
 //! Minimal wrapper for exactly what the runtime needs; nothing else.
 //! The public surface mirrors the old wire-client facade so the runtime
 //! doesn't change shape:
@@ -14,7 +14,7 @@ const wl_interface = wayland_tables.wl_interface;
 const wl_message = wayland_tables.wl_message;
 
 // ====================================================================
-// libwayland-client + libxkbcommon — dlopen'd, per the framework's
+// libwayland-client + libxkbcommon, dlopen'd per the framework's
 // rule that the display component provides itself; nothing to install.
 
 var libwayland: ?*anyopaque = null;
@@ -101,7 +101,7 @@ fn openLib(paths: []const [*:0]const u8) !*anyopaque {
 const RTLD_LAZY = 1;
 const RTLD_GLOBAL = 0x100;
 
-/// xkb is optional — absent libxkbcommon, key events still work via evdev codes,
+/// xkb is optional: without libxkbcommon, key events still work via evdev codes,
 /// just without layout-aware text.
 fn xkb() *const Xkb {
     return &(g_xkb orelse unreachable); // call sites only reach here when g_xkb != null
@@ -971,7 +971,7 @@ pub fn dataOfferDestroy(conn: *Connection, offer: u32) void {
     _ = w.wl_proxy_marshal_flags(o, 2, null, 1, WL_MARSHAL_FLAG_DESTROY);
 }
 
-// ---- listener callbacks — translate C args -> facade Event records ----------
+// ---- listener callbacks: translate C args -> facade Event records ----------
 
 fn pushEvent(data: ?*anyopaque, proxy: ?*anyopaque, opcode: u16, fd: ?i32, comptime n_args: usize, args: [n_args]u32) void {
     const self: *Connection = @alignCast(@ptrCast(data orelse return));

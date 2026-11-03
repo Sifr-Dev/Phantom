@@ -69,9 +69,9 @@ pub fn build(b: *std.Build) void {
     b.step("run-hello", "Run the Phantom hello app for a bounded number of frames (Esc quits; skips without a compositor)").dependOn(&run_hello.step);
 
     // Phantom apps live in their own repositories and consume Phantom as a
-    // pinned package dependency — this repo is the framework plus examples.
+    // pinned package dependency; this repo is the framework plus examples.
 
-    // phantom-bench — hillclimb-style benchmark scenes (examples/bench).
+    // phantom-bench: hillclimb-style benchmark scenes (examples/bench).
     const bench_mod = b.createModule(.{
         .root_source_file = b.path("examples/bench/main.zig"),
         .target = target,
@@ -85,7 +85,7 @@ pub fn build(b: *std.Build) void {
     run_bench.step.dependOn(b.getInstallStep());
     b.step("run-bench", "Run the Phantom benchmark (args after --)").dependOn(&run_bench.step);
 
-    // audio-sink example — opt-in. Built and run only via `zig build run-audio-sink`
+    // audio-sink example is opt-in. Built and run only via `zig build run-audio-sink`
     // so the default build does not compile or link the audio output module.
     const audio_sink_mod = b.createModule(.{
         .root_source_file = b.path("examples/audio_sink/main.zig"),
@@ -98,7 +98,7 @@ pub fn build(b: *std.Build) void {
     const run_audio_sink = b.addRunArtifact(audio_sink);
     b.step("run-audio-sink", "Play a short tone through the audio sink (Pulse/ALSA; no-op without a server)").dependOn(&run_audio_sink.step);
 
-    // snapdiff — snapshot contract gate (software path is byte-deterministic).
+    // snapdiff: snapshot contract gate (software path is byte-deterministic).
     const snap_mod = b.createModule(.{
         .root_source_file = b.path("tools/snapdiff/main.zig"),
         .target = target,
@@ -121,7 +121,7 @@ pub fn build(b: *std.Build) void {
     snap_check.step.dependOn(&hello_for_snap.step);
     b.step("snapshot", "Run the software-path snapshot gate against tests/golden/hello.sha256 (needs a Wayland session)").dependOn(&snap_check.step);
 
-    // phantom — the framework's command-line tool (scaffold/build/run/doctor).
+    // phantom: the framework's command-line tool (scaffold/build/run/doctor).
     const cli_mod = b.createModule(.{
         .root_source_file = b.path("tools/phantom/main.zig"),
         .target = target,
@@ -186,7 +186,7 @@ pub fn build(b: *std.Build) void {
     standalone_gate.step.dependOn(b.getInstallStep());
     b.step("check-standalone", "Prove built binaries depend only on system libraries, never on Phantom").dependOn(&standalone_gate.step);
 
-    // tests/consumer — a separate project whose only link to Phantom is
+    // tests/consumer: a separate project whose only link to Phantom is
     // build.zig.zon. It is the executable proof of the dependency model:
     // build it with the same Zig, run it headless, and verify the binary is
     // standalone. Nothing here installs or locates Phantom.

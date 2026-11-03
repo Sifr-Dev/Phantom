@@ -1,4 +1,4 @@
-//! Wayland wire-protocol client — Phase 1 of the first vertical slice.
+//! Wayland wire-protocol client.
 //! Handwritten wire framing over a Unix socket. No libwayland-client,
 //! no GTK, no SDL, no GLFW. Only kernel socket syscalls.
 //!

@@ -62,7 +62,7 @@ test "slider: drag sets value proportionally" {
     const ui = s.ui;
     var value: f32 = 0;
 
-    // frame 1: no mouse — establishes rect
+    // frame 1: no mouse, establishes rect
     try ui.begin(400, 300, 0, 0, false, false, 1.0);
     try widgets.slider(ui, 200, 0, 100, &value);
     try ui.end();

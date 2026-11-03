@@ -1,4 +1,4 @@
-//! Vulkan device creation — dlopen-based libvulkan.so.1 binding.
+//! Vulkan device creation: dlopen-based libvulkan.so.1 binding.
 //! Stage B: handwritten Vulkan API usage for GPU surface presentation.
 const std = @import("std");
 
@@ -598,7 +598,7 @@ pub const VkClearValue = extern union {
 // NOTE: VkRenderPassBeginInfo has NO `flags` field in vulkan_core.h
 // (unlike VkRenderPassCreateInfo / VkFramebufferCreateInfo). Layout:
 // sType@0, pNext@8, renderPass@16, framebuffer@24, renderArea@32,
-// clearValueCount@48, pClearValues@56, size 64 — verified via offsetof
+// clearValueCount@48, pClearValues@56, size 64; verified via offsetof
 // against /usr/include/vulkan/vulkan.h.
 pub const VkRenderPassBeginInfo = extern struct {
     sType: u32,

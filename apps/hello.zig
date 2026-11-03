@@ -1,4 +1,4 @@
-//! phantom-hello — framework smoke app: exercises the runtime + every widget.
+//! phantom-hello: framework smoke app that exercises the runtime and every widget.
 const std = @import("std");
 const phantom = @import("phantom");
 
@@ -25,7 +25,7 @@ pub const Hello = struct {
         const u = rt.ui() orelse return;
         self.frames += 1;
         try u.panel(.{ .fixed = 460 }, .{ .fixed = 330 }, 16, 10);
-        try u.label("Phantom framework — hello", phantom.ui.COLOR_TEXT);
+        try u.label("Phantom framework: hello", phantom.ui.COLOR_TEXT);
         var buf: [96]u8 = undefined;
         const s = try std.fmt.bufPrint(&buf, "frames: {d}  clicks: {d}  slider: {d:.0}", .{ self.frames, self.clicks, self.slider_val });
         try u.label(s, phantom.ui.COLOR_TEXT_DIM);

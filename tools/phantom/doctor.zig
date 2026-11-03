@@ -1,4 +1,4 @@
-//! `phantom doctor` — is this machine able to run phantom apps?
+//! `phantom doctor`: is this machine able to run phantom apps?
 //! Checks zig, the Wayland session, the dlopen'd runtime libs, a Vulkan
 //! instance with at least one physical device, and a usable font.
 //! Exit 0 only when every hard check passes.
@@ -50,7 +50,7 @@ pub const Report = struct {
 
 pub fn run(alloc: std.mem.Allocator) !u8 {
     var rep = Report{};
-    std.debug.print("phantom doctor — is this machine ready for phantom apps?\n\n", .{});
+    std.debug.print("phantom doctor: is this machine ready for phantom apps?\n\n", .{});
 
     // 1. zig
     var zig_buf: [512]u8 = undefined;
@@ -115,7 +115,7 @@ pub fn run(alloc: std.mem.Allocator) !u8 {
 
     std.debug.print("\n", .{});
     if (rep.hard_failures == 0) {
-        std.debug.print("phantom doctor: OK — this machine can build and run phantom apps.\n", .{});
+        std.debug.print("phantom doctor: OK. This machine can build and run phantom apps.\n", .{});
         return 0;
     }
     std.debug.print("phantom doctor: {d} hard problem(s) ({d} warning(s)):\n", .{ rep.hard_failures, rep.warnings });
@@ -123,7 +123,7 @@ pub fn run(alloc: std.mem.Allocator) !u8 {
     std.debug.print("  arch:    pacman -S vulkan-icd-loader vulkan-swrast  # software ICD (llvmpipe)\n", .{});
     std.debug.print("           pacman -S vulkan-radeon / vulkan-intel / nvidia-utils   # your driver\n", .{});
     std.debug.print("  debian:  apt install libvulkan1 mesa-vulkan-drivers\n", .{});
-    std.debug.print("  wayland: any Wayland compositor (GNOME, KDE, wlroots-based) — no X11 needed\n", .{});
+    std.debug.print("  wayland: any Wayland compositor (GNOME, KDE, wlroots-based); no X11 needed\n", .{});
     return 1;
 }
 
@@ -208,7 +208,7 @@ fn checkVulkan(rep_in: Report) Report {
     var instance: ?*anyopaque = null;
     const rc = createInstance.?(&ci, null, &instance);
     if (rc != VK_SUCCESS) {
-        fail("vkCreateInstance failed (rc={d}) — loader present but broken?", .{rc});
+        fail("vkCreateInstance failed (rc={d}): loader present but broken?", .{rc});
         rep.hard_failures += 1;
         return rep;
     }
@@ -235,7 +235,7 @@ fn checkVulkan(rep_in: Report) Report {
 
     var dev_count: u32 = 0;
     if (enumPhys.?(instance, &dev_count, null) != VK_SUCCESS or dev_count == 0) {
-        fail("no Vulkan physical devices (no driver for your GPU — try the software ICD: vulkan-swrast / mesa-vulkan-drivers)", .{});
+        fail("no Vulkan physical devices (no driver for your GPU; try the software ICD: vulkan-swrast / mesa-vulkan-drivers)", .{});
         rep.hard_failures += 1;
         return rep;
     }
@@ -243,7 +243,7 @@ fn checkVulkan(rep_in: Report) Report {
     if (wayland_surface) {
         ok("vulkan: {d} device(s), VK_KHR_wayland_surface present (WSI path; wl_shm fallback also available)", .{dev_count});
     } else {
-        warn("vulkan: {d} device(s), but VK_KHR_wayland_surface missing — WSI present unavailable; phantom falls back to software-shm (slower)", .{dev_count});
+        warn("vulkan: {d} device(s), but VK_KHR_wayland_surface missing: WSI present unavailable; phantom falls back to software-shm (slower)", .{dev_count});
         rep.warnings += 1;
     }
     return rep;

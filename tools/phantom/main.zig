@@ -1,4 +1,4 @@
-//! phantom — the command-line tool for the Phantom framework.
+//! phantom: the command-line tool for the Phantom framework.
 //! Apps need two things: zig, and the Phantom package (a build-time
 //! dependency). This tool scaffolds an app, wraps zig build/run, and checks
 //! the machine. It is a developer convenience: built apps never call it.
@@ -7,10 +7,10 @@ const util = @import("util.zig");
 const scaffold = @import("scaffold.zig");
 const doctor = @import("doctor.zig");
 
-pub const version = "0.2.0";
+pub const version = "0.3.0-rc.2";
 
 const usage =
-    \\phantom — native desktop apps in zig, zero install footstep
+    \\phantom: native desktop apps in zig, zero install footstep
     \\
     \\  phantom new <name> (--path CHECKOUT | --url URL --hash HASH)
     \\                                     scaffold an app on the Phantom package

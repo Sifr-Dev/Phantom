@@ -1,4 +1,4 @@
-//! Motion — spring-based animation for immediate-mode widgets.
+//! Motion: spring-based animation for immediate-mode widgets.
 //!
 //! A spring is stepped at 480 Hz inside each host frame; the value converges
 //! toward `target` with physical damping. Widget code calls

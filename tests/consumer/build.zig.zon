@@ -6,7 +6,7 @@
     .dependencies = .{
         // Development form: a local Phantom checkout. A release would pin an
         // archive instead:
-        //   .phantom = .{ .url = "https://…/phantom-0.2.0.tar.gz", .hash = 0x… }
+        //   .phantom = .{ .url = "https://…/phantom-0.3.0-rc.2.tar.gz", .hash = 0x… }
         .phantom = .{ .path = "../.." },
     },
     .paths = .{

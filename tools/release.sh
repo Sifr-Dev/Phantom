@@ -11,7 +11,7 @@
 #
 #   zig fetch --save https://github.com/Sifr-Dev/Phantom/releases/download/v0.3.0-rc.1/phantom-0.3.0-rc.1.tar.gz
 #
-# Run only after CI is green for that tag; see CHANGELOG.md and docs/GAPS.md.
+# Run only after CI is green for that tag; see CHANGELOG.md and docs/RELEASE.md.
 set -eu
 
 if [ $# -ne 1 ]; then

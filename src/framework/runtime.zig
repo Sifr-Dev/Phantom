@@ -48,7 +48,7 @@ pub const Options = struct {
     /// Fractional density factor for HiDPI (e.g. 1.5 = render at 150% device
     /// pixels with a 1:1 mapping; the umbriel compositor reports scale 1 for
     /// such surfaces). Set via PHANTOM_FORCE_SCALE_FRAC. The
-    /// wp_fractional_scale/wp_viewporter session-object path was removed —
+    /// wp_fractional_scale/wp_viewporter session-object path was removed:
     /// umbriel kills the client connection when those objects are created.
     fractional_scale: f32 = 1.0,
     ui_px: f32 = DEFAULT_UI_PX,
@@ -554,7 +554,7 @@ pub const Runtime = struct {
 
         self.trace("first configure");
         // Text input object: created after the first frame commit (steady state),
-        // not during the configure burst — umbriel kills the connection when
+        // not during the configure burst; umbriel kills the connection when
         // clients register objects during its configure sequence.
         try self.makeShmObjects();
         if (std.c.getenv("PHANTOM_TRACE_STARTUP") != null) std.debug.print("phantom[trace]: shm objects t={d}ms\n", .{@divTrunc(nowNs(), 1000000)});

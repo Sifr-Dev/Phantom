@@ -17,7 +17,7 @@ runtime_dir=${XDG_RUNTIME_DIR:-}
 display=${WAYLAND_DISPLAY:-wayland-0}
 
 if [ -z "$runtime_dir" ] || [ ! -S "$runtime_dir/$display" ]; then
-    echo "run-consumer: no Wayland session — skipping the window run (headless-safe)"
+    echo "run-consumer: no Wayland session; skipping the window run (headless-safe)"
     exit 0
 fi
 
