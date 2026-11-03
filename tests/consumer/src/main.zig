@@ -28,7 +28,7 @@ pub const App = struct {
         try u.label("Phantom consumer", phantom.ui.COLOR_TEXT);
 
         var buf: [96]u8 = undefined;
-        const line = try std.fmt.bufPrint(&buf, "frame {d} — framework compiled in, nothing installed", .{self.frames});
+        const line = try std.fmt.bufPrint(&buf, "frame {d}: framework compiled in, nothing installed", .{self.frames});
         try u.label(line, phantom.ui.COLOR_TEXT_DIM);
 
         if (try u.button("Esc quits")) rt.requestQuit();

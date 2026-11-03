@@ -1,7 +1,7 @@
 //! From-zero SFNT (TrueType) font parser: table directory, cmap (formats 4
 //! and 12), loca/glyf outline extraction (simple + composite glyphs), head,
 //! hhea/hmtx metrics. Big-endian reads only; no dependencies, no stdlib font
-//! code — everything is parsed by hand from the bytes.
+//! code: everything is parsed by hand from the bytes.
 const std = @import("std");
 
 pub const FontError = error{

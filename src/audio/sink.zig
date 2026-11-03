@@ -1,4 +1,4 @@
-//! Audio output sink — a framework module for streaming sound to the OS.
+//! Audio output sink: a framework module for streaming sound to the OS.
 //!
 //! This is not a music player. It is the minimal surface an application needs
 //! to be heard: open a sink for a given sample rate, channel count and sample

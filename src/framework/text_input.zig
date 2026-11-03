@@ -1,7 +1,7 @@
 //! Text-input (IME) boundary: a protocol-independent session model plus the
 //! pure decisions that the Wayland `zwp_text_input_v3` client executes.
 //!
-//! Why this file exists: on Wayland the compositor *is* the input method —
+//! Why this file exists: on Wayland the compositor *is* the input method;
 //! there is no in-process IM context to call. An app must create a
 //! text-input object for its seat, `enable` it when an editable field takes
 //! focus, send surrounding text / content type / cursor rectangle before

@@ -1,4 +1,4 @@
-//! Null sink — a deterministic, device-free backend for tests.
+//! Null sink: a deterministic, device-free backend for tests.
 //!
 //! Accepts frames in any validated config, counts them, and discards the
 //! bytes. Steady-state write allocates nothing. Used to exercise the Sink

@@ -1,4 +1,4 @@
-//! Vulkan function loader — dlopen-based ICD binding.
+//! Vulkan function loader: dlopen-based ICD binding.
 //! No libvulkan dependency in the application binary.
 //! Stage B of FIRST-VERTICAL-SLICE.md.
 const std = @import("std");

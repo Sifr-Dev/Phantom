@@ -1,4 +1,4 @@
-//! `phantom new <name>` — scaffold a runnable app that consumes Phantom as a
+//! `phantom new <name>`: scaffold a runnable app that consumes Phantom as a
 //! build-time package dependency.
 //!
 //! Two dependency forms are supported, and the caller must pick one:
@@ -16,7 +16,7 @@ const usage =
     \\phantom new <name> [--path CHECKOUT | --url URL --hash HASH]
     \\
     \\  Creates ./<name>/ as a Phantom app: build.zig, build.zig.zon,
-    \\  src/main.zig (a running window — Esc quits), README, .gitignore.
+    \\  src/main.zig (a running window; Esc quits), README, .gitignore.
     \\
     \\  --path CHECKOUT          depend on a local Phantom checkout (development)
     \\  --url URL --hash HASH    depend on a pinned Phantom archive (release)
@@ -157,7 +157,7 @@ pub fn run(alloc: std.mem.Allocator, argv: []const []const u8) !u8 {
     std.mem.replaceScalar(u8, zn, '-', '_');
     defer alloc.free(zn);
     const checksum = std.hash.Crc32.hash(zn);
-    // zig's Fingerprint is a packed struct(u64) { id: u32, checksum: u32 } —
+    // zig's Fingerprint is a packed struct(u64) { id: u32, checksum: u32 },
     // first field occupies the LOW bits: upper half = CRC32(name), lower = id.
     const fingerprint = (@as(u64, checksum) << 32) | @as(u64, id);
 
@@ -211,7 +211,7 @@ pub fn run(alloc: std.mem.Allocator, argv: []const []const u8) !u8 {
     defer alloc.free(build_zon);
 
     const main_zig = try std.fmt.allocPrint(alloc,
-        \\//! {s} — an app built on the Phantom framework.
+        \\//! {s}: an app built on the Phantom framework.
         \\//! Esc quits; edit src/main.zig and rebuild with `zig build run`.
         \\const std = @import("std");
         \\const phantom = @import("phantom");
@@ -234,7 +234,7 @@ pub fn run(alloc: std.mem.Allocator, argv: []const []const u8) !u8 {
         \\        try u.panel(.{{ .fixed = 460 }}, .{{ .fixed = 170 }}, 16, 12);
         \\        try u.label("{s}", phantom.ui.COLOR_TEXT);
         \\        var buf: [64]u8 = undefined;
-        \\        const s = try std.fmt.bufPrint(&buf, "frame {{d}} — zero-install native window", .{{self.frames}});
+        \\        const s = try std.fmt.bufPrint(&buf, "frame {{d}}: zero-install native window", .{{self.frames}});
         \\        try u.label(s, phantom.ui.COLOR_TEXT_DIM);
         \\        if (try u.button("Esc quits")) rt.requestQuit();
         \\        u.endPanel();
@@ -313,7 +313,7 @@ pub fn run(alloc: std.mem.Allocator, argv: []const []const u8) !u8 {
     }
 
     std.debug.print(
-        \\created {s}/ — an app that already runs.
+        \\created {s}/: an app that already runs.
         \\
         \\  cd {s}
         \\  zig build run

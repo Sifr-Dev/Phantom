@@ -1,7 +1,7 @@
 //! Immediate-mode UI on top of layout.zig + the text atlas: each frame the
 //! app calls begin(), declares widgets (panel/button/label), then end();
 //! end() runs the flexbox layout and emits DrawCmds (rects + text runs) that
-//! a renderer replays — CPU framebuffer or GPU quads.
+//! a renderer replays: CPU framebuffer or GPU quads.
 const std = @import("std");
 const layout = @import("layout.zig");
 const atlas_mod = @import("text/atlas.zig");
@@ -26,7 +26,7 @@ pub const COLOR_BUTTON_HOT: u32 = 0xFF1C2434;
 pub const COLOR_BUTTON_ACTIVE: u32 = 0xFF659EFF;
 pub const COLOR_TEXT: u32 = 0xFFE8ECF4;
 pub const COLOR_TEXT_DIM: u32 = 0xFF8A93A6;
-pub const COLOR_FOCUS_RING: u32 = 0xFF659EFF; // accent — keyboard focus indicator
+pub const COLOR_FOCUS_RING: u32 = 0xFF659EFF; // accent for the keyboard focus indicator
 
 pub const Ui = struct {
     /// Spring/tween animation state; advanced by begin() once per frame.
@@ -247,7 +247,7 @@ pub const Ui = struct {
         return self.stack.items[self.stack.items.len - 1];
     }
 
-    /// Open a container panel; returns nothing — children are declared until
+    /// Open a container panel; returns nothing. Children are declared until
     /// endPanel().
     pub fn panel(self: *Ui, w: layout.Size, h: layout.Size, pad: f32, gap: f32) !void {
         const n = try self.newNode();

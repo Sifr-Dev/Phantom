@@ -1,4 +1,4 @@
-//! Phantom surface proof — framework root module — first vertical slice: native GPU surface.
+//! Phantom surface proof: framework root module for the native GPU surface.
 //! Pure-Zig Wayland client + wl_shm diagnostic presentation.
 //! Stage A of FIRST-VERTICAL-SLICE.md.
 const std = @import("std");
@@ -235,7 +235,7 @@ pub const Application = struct {
         try conn.send(ids.wm_base.?, 2, cursor.slice());
 
         // Create toplevel: xdg_surface.get_toplevel (opcode 1 on xdg_surface,
-        // NOT on wm_base — wm_base opcode 1 is create_positioner).
+        // NOT on wm_base; wm_base opcode 1 is create_positioner).
         ids.toplevel = ids.new();
         cursor = wayland.Cursor{};
         cursor.writeU32(ids.toplevel.?);
@@ -361,7 +361,7 @@ pub const Application = struct {
                     ui = null;
                     continue;
                 };
-                u.label("Phantom — native GPU UI", ui_mod.COLOR_TEXT) catch {};
+                u.label("Phantom: native GPU UI", ui_mod.COLOR_TEXT) catch {};
                 u.label(clicks_str, ui_mod.COLOR_TEXT_DIM) catch {};
                 if (u.button("Click me") catch false) clicks += 1;
                 u.endPanel();

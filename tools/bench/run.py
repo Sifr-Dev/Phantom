@@ -23,7 +23,7 @@ Usage:
   tools/bench/run.py --json out.json
 
 The Zig build is *not* run by default: build with
-  /home/sifr/Workspaces/negative-build/bin/with-build-lock zig build -Doptimize=ReleaseFast
+  zig build -Doptimize=ReleaseFast
 first (or pass --build to let the script call plain `zig build`).
 """
 import argparse
@@ -180,7 +180,7 @@ def summarize(name, runs):
 
 
 def fmt(v, digits=2):
-    return "—" if v is None else ("%.*f" % (digits, v))
+    return "n/a" if v is None else ("%.*f" % (digits, v))
 
 
 def print_table(rows):
@@ -233,7 +233,7 @@ def main():
     gtk_bin = os.path.join(OUT_DIR, "gtk4-labels")
     qt_bin = os.path.join(OUT_DIR, "qt6-labels")
     if not os.access(phantom, os.X_OK):
-        sys.exit("missing %s — build with: zig build -Doptimize=ReleaseFast" % phantom)
+        sys.exit("missing %s: build with zig build -Doptimize=ReleaseFast" % phantom)
     if not args.skip_build:
         gtk_bin, qt_bin = build_refs()
 
@@ -245,7 +245,7 @@ def main():
     ]
     for name, path in (("gtk4", gtk_bin), ("qt6", qt_bin)):
         if name in wanted and not os.access(path, os.X_OK):
-            sys.exit("missing %s — run without --skip-build" % path)
+            sys.exit("missing %s: run without --skip-build" % path)
 
     tmp = tempfile.mkdtemp(prefix="phantom-bench-")
     os.chmod(tmp, 0o700)

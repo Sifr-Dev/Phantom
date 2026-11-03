@@ -1,6 +1,6 @@
 //! VT100/xterm escape-sequence parser. Feed bytes from the pty; it drives a
 //! Grid. Supports: CSI cursor movement/erase/insert/delete/scroll/SGR/DECSTBM,
-//! OSC (title, 7501 agent status — parsed and ignored), alt screen (1049),
+//! OSC (title, 7501 agent status; parsed and ignored), alt screen (1049),
 //! bracketed paste (2004), cursor visibility (25), save/restore cursor,
 //! scroll regions, reverse index. Mouse modes are parsed but reported as
 //! "ignored" so the app can decide.
@@ -15,7 +15,7 @@ pub const Parser = struct {
     csi_params: [16]i32 = std.mem.zeroes([16]i32),
     csi_nparams: usize = 0,
     csi_private: u8 = 0, // '?' or other private marker
-    csi_dollar: bool = false, // '$' intermediary — DECRQM/DECRPM zone
+    csi_dollar: bool = false, // '$' intermediary for the DECRQM/DECRPM zone
     osc_buf: [8192]u8 = undefined,
     osc_len: usize = 0,
     osc_is_7501: bool = false,
@@ -58,7 +58,7 @@ pub const Parser = struct {
                 }
             },
             .charset => {
-                self.state = .ground; // ESC ( X — charset designation ignored
+                self.state = .ground; // ESC ( X: charset designation ignored
             },
         }
     }
@@ -182,7 +182,7 @@ pub const Parser = struct {
             return;
         }
         if (b == '$' and self.csi_private == '?') {
-            // DECRQM/DECRPM intermediary — e.g. CSI ? 2026 $ p
+            // DECRQM/DECRPM intermediary, e.g. CSI ? 2026 $ p
             self.csi_dollar = true;
             return;
         }
@@ -245,16 +245,16 @@ pub const Parser = struct {
     fn csiKbdFlags(self: *Parser, g: *Grid, priv: u8, final: u8) void {
         if (final != 'u') return;
         switch (priv) {
-            '=' => { // CSI = flags [; mode] u — set progressive enhancement flags
+            '=' => { // CSI = flags [; mode] u: set progressive enhancement flags
                 const flags = self.csi_params[0];
                 const mode = if (self.csi_nparams >= 2) self.csi_params[1] else 1;
                 g.setKbdFlags(flags, mode);
             },
-            '>' => { // CSI > flags u (flags default 0) — push and set
+            '>' => { // CSI > flags u (flags default 0): push and set
                 const flags = if (self.csi_nparams >= 1) self.csi_params[0] else 0;
                 g.pushKbdFlags(flags);
             },
-            '<' => { // CSI < n u (n default 1) — pop
+            '<' => { // CSI < n u (n default 1): pop
                 const n = if (self.csi_nparams >= 1) self.csi_params[0] else 1;
                 g.popKbdFlags(n);
             },

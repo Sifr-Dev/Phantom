@@ -18,7 +18,7 @@ display=${WAYLAND_DISPLAY:-wayland-0}
 
 if [ -z "$runtime_dir" ] || [ ! -S "$runtime_dir/$display" ]; then
     echo "run-hello: no Wayland session (\$XDG_RUNTIME_DIR/${display} is not a socket)"
-    echo "run-hello: skipping the window run — headless-safe, exit 0"
+    echo "run-hello: skipping the window run; headless-safe, exit 0"
     echo "run-hello: app callbacks and the renderer are covered by 'zig build test'"
     exit 0
 fi

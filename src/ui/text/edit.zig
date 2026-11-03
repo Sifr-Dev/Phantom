@@ -5,7 +5,7 @@
 //!
 //! Invariants enforced here (and therefore everywhere above it):
 //!   * `cursor` and `anchor` always sit on extended-grapheme-cluster
-//!     boundaries — never inside a codepoint, never inside a composed
+//!     boundaries: never inside a codepoint, never inside a composed
 //!     cluster (e + U+0301, emoji ZWJ sequences, regional-indicator flags).
 //!   * IME preedit text never mutates the buffer; only `commit` and
 //!     `deleteSurrounding` do, exactly as the text-input protocol requires.
