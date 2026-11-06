@@ -7,7 +7,7 @@ const util = @import("util.zig");
 const scaffold = @import("scaffold.zig");
 const doctor = @import("doctor.zig");
 
-pub const version = "0.3.0-rc.2";
+pub const version = "0.2.0";
 
 const usage =
     \\phantom: native desktop apps in zig, zero install footstep
