@@ -1,13 +1,13 @@
 # Changelog
 
 All notable changes to Phantom. The format follows Keep a Changelog; versions
-are pre-1.0 and the public API is not stable yet (see `docs/GAPS.md`).
+are pre-1.0 and the public API is not stable yet (see the limits in `README.md`).
 
-## [0.3.0-rc.2] — 2025-09-09
+## [0.3.0-rc.2] (2025-09-09)
 
 Second release candidate. Still pre-1.0: no stable API or ABI, no AT-SPI
 bridge, no complex-script shaping, and no GTK/Qt-parity performance claim.
-`docs/GAPS.md` is the ranked gap map and `docs/BENCH.md` the measured
+The README lists current limits, and `docs/BENCH.md` holds the measured
 comparison.
 
 ### Added
@@ -20,7 +20,7 @@ comparison.
   can finish one frame while the next is built. The widget kit declares roles
   for panels, labels, buttons, sliders, checkboxes, lists, text fields, tabs
   and progress bars; the window node is named from `Options.title`.
-- **`PHANTOM_A11Y_DUMP` JSON export** — `PHANTOM_A11Y_DUMP=<path>` writes the
+- **`PHANTOM_A11Y_DUMP` JSON export.** `PHANTOM_A11Y_DUMP=<path>` writes the
   current ledger as deterministic JSON after each frame (`=1` writes
   `a11y.json`). It is a debugging/test data export, not a D-Bus bridge.
 - **6 ledger tests** covering role/parent/depth, focus and checked state,
@@ -37,12 +37,12 @@ comparison.
 - Accessibility. There is still no AT-SPI/D-Bus client and no screen-reader
   proof; the ledger is the data layer only.
 
-## [0.3.0-rc.1] — 2025-09-09
+## [0.3.0-rc.1] (2025-09-09)
 
 Release candidate for Phantom 0.3.0. The framework is still pre-1.0: no stable
 API or ABI, no accessibility bridge, no complex-script shaping, and no
-GTK/Qt-parity performance claim. The detailed, ranked gap map is
-`docs/GAPS.md`; the measured comparison is `docs/BENCH.md`.
+GTK/Qt-parity performance claim. The measured comparison is `docs/BENCH.md`;
+the README lists current limits.
 
 ### Added
 
@@ -58,23 +58,18 @@ GTK/Qt-parity performance claim. The detailed, ranked gap map is
   and RSS percentiles, first-frame time and queue→present latency, prints one
   `PHANTOM_METRICS {...}` line and writes the same JSON. Disabled by default
   with an immediate early return.
-- **`Runtime.postEvent`** — queues an event exactly as the compositor would,
+- **`Runtime.postEvent`** queues an event exactly as the compositor would,
   copying string payloads. This is the deterministic input path used by tests
   and the benchmark harness.
-- **Startup tracing** — `PHANTOM_TRACE_STARTUP=1` prints relative phase marks
+- **Startup tracing.** `PHANTOM_TRACE_STARTUP=1` prints relative phase marks
   (globals, configure, shm objects, font+atlas, Vulkan instance/device, text
-  pipeline). On this host the Vulkan device step accounts for ~181 ms of a
-  ~214 ms init.
+  pipeline). On this host the Vulkan device step dominates init time.
 - **Same-scene benchmark harness** (`tools/bench/run.sh`, `tools/bench/run.py`)
   with GTK4 and Qt6 reference programs, a private headless weston, and a
   `labels` scene shared by all four programs (Phantom Vulkan, Phantom wl_shm,
   GTK4, Qt6). Results, definitions, caveats and raw JSON are in
   `docs/BENCH.md` and `docs/bench/`.
-- **`docs/GAPS.md`** — prioritised, evidence-based gap map covering AT-SPI,
-  IME, text/Bidi/shaping, clipboard/DND, fractional scaling/HiDPI/
-  multi-monitor, GPU recovery, design tokens, keyboard, memory/frame pacing
-  and testing/packaging/docs.
-- **Release tooling** — `tools/release.sh` builds a deterministic,
+- **Release tooling.** `tools/release.sh` builds a deterministic,
   Zig-fetchable source archive from the tagged tree and prints its SHA-256.
 
 ### Changed
@@ -90,9 +85,9 @@ GTK/Qt-parity performance claim. The detailed, ranked gap map is
   loop so `VmHWM` is not missed.
 - Runtime no longer aborts when a compositor advertises no `wl_seat` or no
   `wl_data_device_manager`; keyboard/pointer/IME and clipboard are disabled
-  with a diagnostic instead (commit `73fc322`).
+  with a diagnostic instead.
 
-### Known limitations (unchanged, tracked in `docs/GAPS.md`)
+### Known limitations
 
 - No AT-SPI accessibility bridge.
 - No bidi reordering or complex-script shaping (Arabic/Hebrew/Indic text is not
@@ -102,6 +97,7 @@ GTK/Qt-parity performance claim. The detailed, ranked gap map is
   bound.
 - No GPU device-loss recovery; `vkDestroyDevice`/`vkDestroyInstance` crash on
   the NVIDIA teardown path.
-- The Vulkan path's 296 MB peak RSS is the driver floor on this host, but it is
-  still the worst row in the comparison and is not excused.
+- The Vulkan path's 299.9 MB peak RSS on this host is dominated by the NVIDIA
+  driver's per-client floor, but it is still the heaviest row in the comparison
+  and is not excused.
 - Live IME round-trip is not verified against a real input method.
