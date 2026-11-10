@@ -18,7 +18,7 @@ zig build run        # three frames, then exit
 A release replaces it with a pinned archive:
 
 ```zig
-.phantom = .{ .url = "https://…/phantom-0.2.0.tar.gz", .hash = 0x… },
+.phantom = .{ .url = "https://…/phantom-0.3.0-rc.2.tar.gz", .hash = 0x… },
 ```
 
 Nothing else is configured. The framework, the text engine and the default

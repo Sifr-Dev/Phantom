@@ -1,214 +1,266 @@
 <div dir="rtl" align="right">
 
-# البدء مع phantom
+# البدء مع Phantom
 
 <a href="../GETTING_STARTED.md">English</a> · <strong>العربية</strong>
 
 </div>
 
-ملف تنفيذي واحد، وبلا أي خطوة تثبيت. تطبيقات Phantom ملفات تنفيذية مفردة لا
-تحتاج وقت التشغيل إلا جلسة Wayland، و(لمسار GPU) ICD لـ Vulkan. لا GTK، ولا Qt،
-ولا Electron، ولا أي صندوق أدوات داخل العملية.
+<div dir="rtl" align="right">
 
-هذا الدليل موجّه لمن لم يرَ هذا المستودع من قبل. كل أمر أدناه شُغّل وتحقّق على
-Linux مع Zig 0.17.1 (Arch، مدير التركيبات Wayland باسم `umbriel`، NVIDIA RTX
-4060). إذا فشلت خطوة عندك، فإن `phantom doctor` (أدناه) يخبرك بالقطعة الناقصة في
-جهازك.
+تطبيق Phantom ملف تنفيذي واحد. يحتاج وقت التشغيل إلى جلسة Wayland، وإلى ICD
+لـ Vulkan في مسار GPU. ولا يحتاج GTK ولا Qt ولا Electron ولا أي صندوق أدوات
+داخل العملية.
 
-## 0. المتطلبات
+هذا الدليل مكتوب لـ Linux x86_64 وZig 0.17.1، وهو الحدّ الأدنى المعلن في
+`build.zig.zon`. كل أمر وُصف بأنه مشغَّل نُفّذ فعلًا على جهاز التطوير: Ryzen 7
+7435HS مع RTX 4060 Laptop، وWayland، وLinux. وإذا فشلت خطوة، يبيّن
+`phantom doctor` المتطلب الناقص.
 
-- **Zig 0.17.1** من <https://ziglang.org/download/> (أو `zigup`)
-- جلسة **Wayland** (أي مدير تركيبات: GNOME، KDE Plasma، أي مدير مبني على wlroots…)
-- **Vulkan ICD** يطابق بطاقتك (NVIDIA/AMD/Intel)، أو ICD برمجي
-  (`vulkan-swrast` على Arch، `mesa-vulkan-drivers` على Debian) — يعمل phantom
-  أيضًا بلا GPU إطلاقًا عبر بديل `wl_shm` + التنقيط البرمجي، وهذا مقبول
-- **لا حاجة لخط مثبّت للواجهة الافتراضية.** خط Instrument Sans ورخصته SIL OFL
-  يُترجمان داخل كل تطبيق. استخدم `Options.font_data` لبايتات SFNT مضمّنة أو
-  `Options.font_path` لخط خارجي صريح. الخط المحدّد صراحةً يجب أن يُحمّل بنجاح،
-  ولا يُستبدل بصمت بخط بديل آخر.
+## المتطلبات
 
-دعم المنصات اليوم: **Linux**. لا توجد نسخ لـ macOS/Windows بعد — وهذا المستند لا
-يدّعي غير ذلك.
+- **Zig 0.17.1** من <https://ziglang.org/download/> أو عبر مدير إصدارات مثل
+  `zigup`
+- جلسة **Wayland** مع تعيين `WAYLAND_DISPLAY` و`XDG_RUNTIME_DIR`
+- **Vulkan ICD** لمسار GPU، أو لا شيء منه للمسار البرمجي
+  (`vulkan-swrast` على Arch، و`mesa-vulkan-drivers` على Debian)
+- **لا حاجة لخط مثبّت.** خط Instrument Sans ورخصته SIL OFL مضمّنان في كل
+  تطبيق. ويقبل `Options.font_data` بايتات SFNT مضمّنة، ويقبل `Options.font_path`
+  خطًا خارجيًا صريحًا. الخط الصريح يجب أن يُحمّل، ولا يُستبدل بصمت بخط بديل.
 
-## 1. بناء الإطار وأداة سطر الأوامر
+المنصّة الوحيدة اليوم هي **Linux**. ولا توجد خلفيات لـ macOS أو Windows.
+
+## بناء الإطار وأداة سطر الأوامر
 
 ```sh
 git clone https://github.com/Sifr-Dev/Phantom.git Phantom
 cd Phantom
-zig build          # builds zig-out/bin/{phantom-surface,phantom-hello,phantom}
+zig build
 ```
 
-`phantom` هي أداة سطر أوامر الإطار:
+ينتج الأمر `zig-out/bin/phantom` و`phantom-surface` و`phantom-hello`
+و`phantom-bench`، وأداة اللقطات `snapdiff`. والملف `phantom` هو أداة المطوّر:
+يولّد التطبيقات، ويغلّف `zig build` و`zig build run`، ويفحص الجهاز. والتطبيقات
+المبنية لا تستدعيها.
+
+افحص الجهاز:
 
 ```sh
-./zig-out/bin/phantom version    # phantom 0.2.0 (zig >= 0.17.1)
-./zig-out/bin/phantom doctor     # checks this machine, prints what's missing
+./zig-out/bin/phantom doctor
 ```
 
-أداة سطر الأوامر راحة للمطوّر: توليد القوالب، وتغليف `zig build`/`zig build run`،
-وفحص الجهاز. التطبيقات المبنية لا تستدعيها ولا تبحث عنها أبدًا.
-
-مخرجات doctor المتوقّعة على جهاز جاهز (كل العلامات ✓ يعني خروجًا بالرمز 0):
+الخرج على جهاز جاهز:
 
 ```text
+phantom doctor: is this machine ready for phantom apps?
+
   ✓ zig 0.17.1
-  ✓ wayland session
+  ✓ wayland session (WAYLAND_DISPLAY=wayland-0, XDG_SESSION_TYPE=wayland)
   ✓ libwayland-client
   ✓ libxkbcommon
-  ✓ vulkan: N device(s), VK_KHR_wayland_surface present
+  ✓ vulkan: 2 device(s), VK_KHR_wayland_surface present (WSI path; wl_shm fallback also available)
   ✓ font found
-phantom doctor: OK — this machine can build and run phantom apps.
+
+phantom doctor: OK. This machine can build and run phantom apps.
 ```
 
-## 2. توليد تطبيقك الأول
+## توليد تطبيقك الأول
 
 ```sh
 cd /wherever/you/keep/projects
 /path/to/Phantom/zig-out/bin/phantom new my-app --path /path/to/Phantom
 ```
 
-مصدر الاعتمادية صريح — الأداة لا تبحث عن إطار عمل أبدًا:
+مصدر الاعتمادية صريح. لا تبحث الأداة عن إطار مثبّت ولا عن مجلد شقيق ولا عن
+متغيّر بيئة.
 
 ```sh
-# development: a local checkout (relative or absolute path)
+# للتطوير: نسخة عمل محلية، نسبية أو مطلقة
 phantom new my-app --path ../Phantom
 
-# release: a pinned archive; `zig fetch --save <url>` prints the hash
-phantom new my-app --url https://example.com/phantom-0.2.0.tar.gz --hash 0x…
+# للإصدار: أرشيف مثبّت؛ يطبع zig fetch --save <url> البصمة
+phantom new my-app --url <archive-url> --hash <hash>
 ```
 
-المخرجات:
+الخرج على هذا الجهاز:
 
 ```text
-created my-app/ — an app that already runs.
+created my-app/: an app that already runs.
 
   cd my-app
   zig build run
 
-Phantom dependency: ../Phantom
 ```
 
-ما تحصل عليه: `build.zig` (بصيغة `b.dependency("phantom", …).module("phantom")`)،
-و`build.zig.zon` (بالاعتمادية المختارة وبصمة صحيحة)، و`src/main.zig` (نافذة بها
-لوحة وعنوان وزر — **Esc يغلقها**)، و`README.md`، و`.gitignore`، و`AGENTS.md`
-(ملاحظات لوكلاء البرمجة العاملين في المستودع). لا شيء في التطبيق المولّد يقرأ
-متغيّر بيئة، ولا يستدعي أداة `phantom`، ولا يبحث عن إطار عمل مثبّت: الإطار
-يُترجم داخل التطبيق.
+يحتوي المشروع المولّد على `build.zig`
+(`b.dependency("phantom", ...).module("phantom")`)، و`build.zig.zon` بالاعتمادية
+المختارة وبصمة صحيحة، و`src/main.zig` بنافذة ولوحة وعنوان وزر، و`README.md`،
+و`.gitignore`، و`AGENTS.md`. ولا شيء في التطبيق يقرأ متغيّر بيئة أو يستدعي أداة
+`phantom` أو يبحث عن إطار مثبّت. الإطار يُترجم داخل التطبيق.
 
-## 3. تشغيله
+## تشغيله
 
 ```sh
 cd my-app
+zig build
+```
+
+ثم افتح النافذة على مدير التركيبات:
+
+```sh
 zig build run
 ```
 
-تُفتح النافذة على مدير التركيبات؛ وتنتقل الإطارات مباشرة من Vulkan إلى مدير
-التركيبات عبر سلسلة المبادلة (`render path = vulkan-wsi`).
+تنتقل الإطارات من Vulkan إلى مدير التركيبات عبر سلسلة المبادلة
+(`render path = vulkan-wsi`). ومفتاح Esc يغلق النافذة.
 
-فحص بلا واجهة / في CI:
+فحص بلا واجهة:
 
 ```sh
-PHANTOM_MAX_FRAMES=2 zig-out/bin/my-app
-# phantom: WAYLAND_PROTOCOL_OK frames=2   → exit 0
-PHANTOM_DUMP_FRAME=/tmp/frame.ppm PHANTOM_MAX_FRAMES=5 zig-out/bin/my-app
+PHANTOM_MAX_FRAMES=2 ./zig-out/bin/my-app
 ```
 
-## 4. تعديله
+الخرج المتوقّع:
 
-`src/main.zig` — التطبيق دالتان على `struct` عادي باسم `App`:
+```text
+phantom: render path = vulkan-wsi
+phantom: WAYLAND_PROTOCOL_OK frames=2
+```
+
+لكتابة إطار إلى ملف:
+
+```sh
+PHANTOM_DUMP_FRAME=/tmp/frame.ppm PHANTOM_MAX_FRAMES=5 ./zig-out/bin/my-app
+```
+
+## تعديله
+
+التطبيق دالتان على `struct` عادي باسم `App`:
 
 ```zig
 pub const App = struct {
     pub fn onEvent(self: *App, rt: *phantom.runtime.Runtime, ev: phantom.input.Event) void {
-        // keys, wheel, mouse, resize, paste, close, focus
+        // المفاتيح، والعجلة، والفأرة، وتغيير الحجم، واللصق، والإغلاق، والتركيز
     }
     pub fn onFrame(self: *App, rt: *phantom.runtime.Runtime) !void {
-        const u = rt.ui() orelse return;   // framework UI services (immediate-mode)
+        const u = rt.ui() orelse return;
         try u.panel(.{ .fixed = 460 }, .{ .fixed = 170 }, 16, 12);
         try u.label("hello", phantom.ui.COLOR_TEXT);
-        try u.label("…", phantom.ui.COLOR_TEXT_DIM);
+        try u.label("second line", phantom.ui.COLOR_TEXT_DIM);
         if (try u.button("Click")) { /* ... */ }
         u.endPanel();
     }
 };
 ```
 
-الإطار لا يرسم أبدًا إلا عندما تطلب: العناصر تُرسم عبر خط أنابيب المربعات نفسه
-المستخدم في كل شيء آخر. لا DOM افتراضي، ولا مصالحة، ولا توقّف جمع قمامة، ولا
-خيط خفي داخل الإطار — `onFrame` هو نداء الرسم الخاص بك.
+الإطار لا يرسم إلا عندما تطلب. والعناصر تستخدم خط أنابيب المربعات نفسه المستخدم
+في كل شيء آخر. لا DOM افتراضي، ولا مصالحة، ولا توقّف لجمع القمامة، ولا خيط خفي
+داخل الإطار. و`onFrame` هو نداء الرسم.
 
-أوليّات التخطيط: `u.panel(size, padding)`، و`.dir = .row/.column`، وعناوين،
-وأزرار، وأشرطة تمرير، ومربّعات اختيار، وتبويبات، وحقول نص، وقوائم، وأشرطة تقدّم…
-(`phantom.widgets`). لوحة المفاتيح/الفأرة/العجلة تصل عبر `onEvent`؛ والتحديد
-بالسحب والتمرير الخلفي يوفّرهما الإطار.
+تشمل أوليّات التخطيط اللوحات والصفوف والأعمدة والعناوين والأزرار وأشرطة التمرير
+ومربّعات الاختيار والتبويبات وحقول النص والقوائم وأشرطة التقدّم. وتصل لوحة
+المفاتيح والفأرة والعجلة عبر `onEvent`، ويوفّر الإطار تحديد السحب والتمرير
+الخلفي.
 
-## 5. شحنه
+## شحنه
 
 ```sh
 zig build -Doptimize=ReleaseSmall
 ```
 
-ملف تنفيذي واحد في `zig-out/bin/`. على أنظمة Wayland التي بها ICD لـ Vulkan،
-هذا كل ما يحتاجه؛ والملف نفسه يحمل تطبيقك والإطار والخط الافتراضي. افحص الملف
-التنفيذي الذي ينتجه بناؤك فعلًا:
+النتيجة ملف تنفيذي واحد في `zig-out/bin/`. وعلى نظام Wayland فيه ICD لـ Vulkan
+يكون الملف كاملًا: التطبيق والإطار والخط الافتراضي. وعلى هذا الجهاز يطبع `ldd`
+على `phantom-hello`:
 
-```sh
-ls -lh zig-out/bin/my-app
-readelf -d zig-out/bin/my-app
+```text
+linux-vdso.so.1
+libm.so.6 => /usr/lib/libm.so.6
+libc.so.6 => /usr/lib/libc.so.6
+/lib64/ld-linux-x86-64.so.2 => /usr/lib64/ld-linux-x86-64.so.2
 ```
 
-مسجّل على هذا الجهاز لـ `phantom-hello` التابع للإطار (Debug):
+ويسرد `readelf -d` المكتبات `libm.so.6` و`libc.so.6` و`ld-linux-x86-64.so.2`
+فقط. ولا توجد مكتبة Phantom ولا مسار Phantom ولا رمز منه في الملف التنفيذي.
 
-```console
-$ ldd zig-out/bin/phantom-hello
-	linux-vdso.so.1 (0x00007f56f0c05000)
-	libc.so.6 => /usr/lib/libc.so.6 (0x00007f56f0800000)
-	/lib64/ld-linux-x86-64.so.2 => /usr/lib64/ld-linux-x86-64.so.2 (0x00007f56f0c07000)
+ويفرض `zig build check-standalone` ذلك: مدخلات `NEEDED` من النظام فقط، ولا رمز
+ديناميكي للإطار، ولا مسار نسخة عمل في البايتات المجرّدة، وتطبيق hello يبدأ تحت
+`env -i` بلا أي متغيّر `PHANTOM_*` وبلا شجرة مثبّتة. ويطبّق `zig build consumer`
+الإثبات نفسه على `tests/consumer/`، وهو مشروع منفصل يعتمد على Phantom عبر
+`build.zig.zon` فقط.
 
-$ readelf -d zig-out/bin/phantom-hello | grep NEEDED
- 0x0000000000000001 (NEEDED)  Shared library: [libc.so.6]
- 0x0000000000000001 (NEEDED)  Shared library: [ld-linux-x86-64.so.2]
-```
-
-لا توجد مكتبة Phantom ولا مسار Phantom ولا رمز منه في تلك القائمة — الإطار
-داخل الملف التنفيذي. ويفرض `zig build check-standalone` ذلك: مدخلات `NEEDED`
-من النظام فقط، ولا رمز ديناميكي للإطار، ولا مسار نسخة عمل في البايتات المجرّدة،
-وتطبيق hello يبدأ تحت `env -i` بلا أي متغيّر `PHANTOM_*` وبلا شجرة مثبّتة.
-ويطبّق `zig build consumer` الإثبات نفسه على `tests/consumer/`، وهو مشروع منفصل
-يعتمد على Phantom عبر `build.zig.zon` فقط.
-
-على إعداد Linux x86_64 المختبَر، الاعتماديات الديناميكية هي مكتبة C في النظام
-ومحمّل ELF؛ ولا يوجد وقت تشغيل Phantom أو Zig أو Qt أو GTK مثبّت بشكل منفصل.
 ويبقى مدير التركيبات ومكتبات النظام وبرنامج تشغيل GPU متطلبات للمنصة.
 
-متغيّرات بيئة تستحق المعرفة: `PHANTOM_MAX_FRAMES`، `PHANTOM_DUMP_FRAME`،
-`PHANTOM_FORCE_SOFTWARE=1`، `PHANTOM_DISABLE_WSI=1`، `PHANTOM_FRAME_TIMING=1`،
-`PHANTOM_FORCE_SCALE=<n>`، `PHANTOM_A11Y_DUMP=<path>` (أو `=1` لكتابة
-`a11y.json`؛ يكتب سجل الدلالات بصيغة JSON، ولا يوجد جسر AT-SPI).
+## متغيّرات البيئة
 
-## 6. تعلّم الإطار
+| المتغيّر | الأثر |
+|---|---|
+| `PHANTOM_MAX_FRAMES` | تشغيل عدد ثابت من الإطارات ثم الخروج |
+| `PHANTOM_DUMP_FRAME` | كتابة الإطار كملف PPM |
+| `PHANTOM_FORCE_SOFTWARE=1` | فرض مسار `wl_shm` البرمجي |
+| `PHANTOM_DISABLE_WSI=1` | تعطيل العرض المباشر عبر سلسلة المبادلة |
+| `PHANTOM_FRAME_TIMING=1` | طباعة توقيت كل إطار |
+| `PHANTOM_FORCE_SCALE` | فرض مقياس صحيح (1، 2، ...) |
+| `PHANTOM_FORCE_SCALE_FRAC` | فرض معامل كثافة كسري مثل 1.5 |
+| `PHANTOM_SKIP_PERF_GATE=1` | تخطي بوابة إنتاجية VT المعتمدة على الآلة |
+| `PHANTOM_A11Y_DUMP` | كتابة سجل الدلالات بصيغة JSON (`=1` يكتب `a11y.json`) |
+| `PHANTOM_METRICS_JSON` | كتابة قياسات الإطارات وCPU وRSS والزمن بصيغة JSON |
+| `PHANTOM_TRACE_STARTUP=1` | طباعة مراحل الإقلاع |
+| `WAYLAND_DEBUG=1` | طباعة رسائل بروتوكول Wayland |
 
-- `docs/ARCHITECTURE.md` — كيف تتركّب الطبقات
-- `docs/LANDSCAPE.md` + `docs/INTERNALS.md` — أين يقف phantom مقابل Qt/GTK/GPUI/MyGo/nanoui (بأرقام مقيسة)
-- `apps/hello.zig` (في هذا المستودع) — جولة العناصر الكاملة؛ `zig build run-hello`،
-  وEsc يغلق النافذة، والإطارات تبني كل نوع من العناصر
-- `examples/` — موجّه لمعرض أمثلة (قيد العمل، فجوة مُعلنة بصراحة)
+## التحقق من الإطار
 
-## 7. ما phantom *ليس* كذلك اليوم (قائمة صريحة)
+```sh
+PHANTOM_SKIP_PERF_GATE=1 zig build test
+```
 
-- ليس استكمالًا لمكتبة عناصر Qt/GTK — العُدّة فتية (أزرار، قوائم، تبويبات، حقول
-  نص…)؛ والحركة ومكوّنات العُدّة والحوارات تأتي عبر خارطة الطريق (انظر
-  `docs/LANDSCAPE.md` §5 و§8).
-- ليس متاحًا لقارئات الشاشة بعد — عمل AT-SPI2 مجدول (D7)؛ ولا شيء يُدّعى أنه
-  متاح اليوم.
-- ليس متعدّد المنصات بعد — Linux فقط اليوم.
-- ليس webview — إن أردت HTML فهذا الإطار الخطأ.
-- ليس «متوافقًا مع كل ما يعمل بالفعل على Wayland» — إنه إطار لبناء تطبيقات
-  *جديدة*، لا محرّك سمة.
+على هذا الجهاز: **179 اختبارًا ناجحًا، و0 فاشل**، موزّعة على 20 ملف اختبار
+و41 خطوة بناء. وتُتخطى بوابة إنتاجية VT بـ `PHANTOM_SKIP_PERF_GATE`، كما في CI.
 
-## 8. إذا تعطّل شيء
+بوابات أخرى:
 
-1. `./zig-out/bin/phantom doctor` — المتطلبات على مستوى الجهاز
-2. شغّل مع `WAYLAND_DEBUG=1` (أخطاء Wayland على مستوى البروتوكول)
-3. `PHANTOM_FORCE_SOFTWARE=1` — يستبعد مشاكل GPU/برنامج التشغيل
-4. أبلغ عن مشكلة مع مخرجات `phantom doctor` والأمر الذي فشل
+```sh
+zig build check-name
+zig build check-standalone
+zig build consumer
+zig build verify
+```
+
+يشغّل `verify` الاختبارات والبوابات الثلاث. و`zig build snapshot` بوابة محلية
+للإطار البرمجي: تعيد توليد خرج `wl_shm` وتقارنه بـ `tests/golden/hello.sha256`.
+اللقطة الذهبية المودعة سُجّلت لرسم أقدم ولا تطابق الإطار الحالي، لذا تُبلغ
+البوابة عن `SNAP_FAIL`. والمسار البرمجي نفسه حتمي عند مقاس ثابت. أعد توليد
+اللقطة بـ `snapdiff write` بعد مراجعة بصرية مقصودة.
+
+## تعلّم الإطار
+
+- `docs/ar/ARCHITECTURE.md`: كيف تتركّب الطبقات وكيف يُعرض الإطار
+- `docs/ar/INTERNALS.md`: الذاكرة وحلقة الأحداث والنصوص والطرفية والصوت
+- `docs/ar/BENCH.md`: المقارنة المقيسة مع GTK4 وQt6 وتعريفاتها وتحفظاتها
+- `docs/ar/LANDSCAPE.md`: كيف يقارن Phantom بالإطارات الأخرى على Linux
+- `apps/hello.zig`: جولة العناصر الكاملة (`zig build run-hello`)
+- `examples/`: مثالا bench والصوت
+
+## ما ليس Phantom
+
+- ليس بديلًا مباشرًا لـ GTK أو Qt. مجموعة العناصر صغيرة.
+- ليس متاحًا لقارئات الشاشة بعد. يوجد سجل دلالات وتصدير JSON، لكن لا جسر
+  AT-SPI ولا أحداث وصول ولا إثبات لقارئ شاشة.
+- ليس متعدّد المنصات. Linux فقط.
+- ليس webview. إن احتاج المنتج HTML فهذا الإطار الخطأ.
+- ليس محرّك سمة لتطبيقات قائمة. إنه لبناء تطبيقات جديدة.
+- لا يرسم العربية والعبرية والهندية رسمًا صحيحًا بعد. لا إعادة ترتيب ثنائية
+  الاتجاه ولا تشكيل للنصوص المعقّدة.
+- لا يضمن استقرار API أو ABI. الإطار قبل 1.0.
+
+## إذا تعطّل شيء
+
+1. يفحص `./zig-out/bin/phantom doctor` Zig وWayland وVulkan والخطوط ومقبس
+   Wayland.
+2. يطبع `WAYLAND_DEBUG=1` أخطاء بروتوكول Wayland.
+3. يستبعد `PHANTOM_FORCE_SOFTWARE=1` مشاكل GPU أو برنامج التشغيل.
+4. في CI أو على خادم بلا شاشة، تحقق من `WAYLAND_DISPLAY` و`XDG_RUNTIME_DIR`،
+   واستخدم `PHANTOM_MAX_FRAMES` لتشغيل محدود، وتذكّر أن اختبارات GPU تُتخطى عند
+   غياب ICD. التخطي ليس دليلًا على صحة مسار GPU.
+5. أبلغ عن المشكلة مع خرج `phantom doctor` والأمر الذي فشل.
+
+</div>

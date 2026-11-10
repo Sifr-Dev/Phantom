@@ -1,35 +1,70 @@
-![SIFR identity V2 — the phantom disk at shift zero](.github/assets/readme-header-dark.png)
-
 # Reference applications and what Phantom is not
 
-Research recorded before any architecture decision, so that the design is deliberate rather than accidental.
+This document records the frameworks Phantom was designed against, and the
+boundary between Phantom and the applications built on it.
 
 ## References studied
 
-**nanoui** — `https://github.com/justrach/nanoui` (Zig 0.17, ~0.7 MB apps, one dependency, MIT)
-- Views are immediate mode: a function of app state, re-run on each event.
-- Linux backend: **GTK 4, or GTK 3 when absent**, both loaded via `dlopen` at run time — never linked, never a build-time requirement. Windows are Wayland clients when the session is Wayland. Input methods (pinyin/IM), clipboard, dialogs, layer-shell surfaces all come from the platform.
-- Native UI is drawn through **OpenGL inside a `GtkGLArea`**, with its own GL loader; the CPU renderer (`NANOUI_RENDERER=cpu`) produces pixel-identical output.
-- Its own TrueType reader (`src/ui/tt/`), own flexbox (`src/ui/layout.zig`), own Gaussian shadows, own SVG/icons, own motion framework (`ui.motion`), offscreen `ui.Tester` for screenshot/widget tests without a window.
-- A1: Liquid Glass is their rendering, not ours; do not copy visual language.
-- A2: accessibility is documented as not-yet on Linux and Windows — a genuine opening for Phantom to be first to own that tree.
+**nanoui** (`https://github.com/justrach/nanoui`, Zig, MIT)
 
-**mygo** — `https://mygo.run` and `https://github.com/egoist/mygo` (Go, ~7 MB apps, MIT)
-- Same architecture shape in Go: native UI drawn on the GPU (Metal/D3D/OpenGL), web frontends via the system webview, typed IPC, single-binary apps with installers and auto-updates.
-- Screen-reader support on the docs page is a promise we should meet and exceed.
+- Views are immediate mode: a function of app state, re-run on each event.
+- The Linux backend uses GTK 4, or GTK 3 when GTK 4 is absent, loaded through
+  `dlopen`. Windows are Wayland clients when the session is Wayland. Input
+  methods, clipboard, dialogs and layer-shell surfaces come from the platform.
+- Native UI is drawn through OpenGL inside a `GtkGLArea`, with its own GL
+  loader. A CPU renderer (`NANOUI_RENDERER=cpu`) produces the same output.
+- It has its own TrueType reader, flexbox layout, Gaussian shadows, SVG icons,
+  motion system and an offscreen tester for screenshot and widget tests.
+- Accessibility is not implemented on Linux and Windows.
+
+**mygo** (`https://github.com/egoist/mygo`, Go, MIT)
+
+- Native UI drawn on the GPU, with web frontends through the system webview,
+  typed IPC, and single-binary apps with installers and auto-updates.
+- On Linux the window and input path runs through GTK.
 
 ## What Phantom is
 
-Phantom aims at the same native-UI-on-the-GPU experience with **nothing between the app and the hardware except the GPU driver itself** — no GTK, no X11, no WebKitGTK, no toolkit, no generated protocol bindings, and no C in our tree.
+Phantom targets the same native-UI-on-the-GPU experience with nothing between the
+application and the hardware except the GPU driver. There is no GTK, no X11, no
+WebKitGTK, no generated protocol binding and no C in the tree.
 
-| Layer | nanoui | mygo | Phantom (committed) |
+| Layer | nanoui | mygo | Phantom |
 |---|---|---|---|
-| Windows | GTK via dlopen | platform SDKs | Raw Wayland wire protocol, ours |
-| GPU | GL in GtkGLArea | Metal/D3D/OpenGL | Our own loader for the driver; software present as floor |
-| Text | own TrueType reader | platform text stack | Own TrueType reader + atlas |
-| Layout | own flexbox | own flexbox-ish | Own flexbox |
+| Window | GTK through `dlopen` | platform SDKs | raw Wayland wire protocol, in-tree |
+| GPU | OpenGL inside `GtkGLArea` | Metal, D3D, OpenGL | own Vulkan loader and swapchain |
+| Text | own TrueType reader | platform text stack | own SFNT parser, rasterizer and atlas |
+| Layout | own flexbox | own flexbox-like layout | own flexbox subset |
 | UI model | immediate mode | immediate mode | immediate mode |
-| IPC/types | nanoui.js generated | typed client generated | TBD |
-| a11y | not yet (Linux, Windows) | screen-reader claims | Own tree from day one |
+| IPC and types | generated nanoui.js client | generated typed client | in-tree Zig API |
+| Accessibility | Apple only | screen-reader support on some platforms | semantics ledger, no AT-SPI bridge |
 
-Trade-off, stated honestly: by not using GTK, Phantom owns the Wayland surface protocol, the input-method problem, the clipboard, the accessibility bridge, and the compositor negotiations — all of which nanoui/mygo lean on their platforms for. That is the point of the project: the complete path to desktop superiority, not a shortcut around it. The risk is real (input methods and a11y are hard); the payoff is a framework that owes nothing to anyone above the driver.
+The trade-off is deliberate. By not using GTK, Phantom owns the Wayland surface
+protocol, input-method handling, the clipboard, the accessibility bridge and
+compositor negotiations, all of which nanoui and mygo inherit from their
+platform. That ownership is the point of the project: a complete path from app
+code to the driver. It also means Phantom has more work to do before it matches
+the breadth of a mature toolkit.
+
+## What Phantom is not
+
+- **Not a drop-in toolkit for existing applications.** An app built on GTK or Qt
+  cannot switch to Phantom by replacing a dependency. Phantom is for new apps.
+- **Not a webview.** If the product needs HTML or a browser engine, Phantom is
+  the wrong foundation.
+- **Not an accessibility-complete framework.** The semantics ledger is a data
+  layer. There is no AT-SPI client, no event stream and no screen-reader proof.
+- **Not a cross-platform framework.** Linux is the only target.
+- **Not a theme engine for other toolkits.** Phantom draws its own widgets and
+  does not restyle GTK or Qt applications.
+- **Not a terminal multiplexer or a player.** Janus, Nebula and Nocturne are the
+  applications. Phantom is the framework they build on.
+
+## Ecosystem
+
+- **Janus** (`Sifr-Dev/janus`): GPU-native terminal.
+- **Nebula** (`Sifr-Dev/nebula`): terminal multiplexer and engine.
+- **Nocturne** (`Sifr-Dev/nocturne`): offline FLAC player.
+
+PhantomDesk was the earlier combined apps repository. Its apps now live in the
+three repositories above. It is retired and receives no new work.

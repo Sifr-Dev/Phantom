@@ -1,100 +1,256 @@
-# Internals — how the competition actually works (source-verified)
+# Internals
 
-_2025-02-07 · every claim below cites a file from a shallow clone of the upstream repo (commit hashes in §10). No code is copied into Phantom; these are mechanisms, licenses observed (MIT / MIT / Apache-2.0). This document exists because readme-level research is not research._
+This document describes how Phantom is put together: the process model, memory
+ownership, the Wayland and Vulkan layers, the text engine, layout, the terminal
+stack and the audio sink. It is the companion to `docs/ARCHITECTURE.md`, which
+covers the module map and the frame data flow.
 
-Clones (all 2025-01-06/19): `justrach/nanoui @ dd37daa`, `egoist/mygo @ main`, `zed-industries/zed @ main` (tree listing via GitHub API, individual files fetched raw; full clone deliberately avoided).
+## Process and runtime loop
 
-## 1. nanoui (Zig) — the architecture, from source
+An app exports a plain struct with two callbacks, `onEvent` and `onFrame`, and
+calls `phantom.runtime.run(App, &app)`. `run` creates a `Runtime`, connects to
+Wayland, binds the required globals, creates the window and surface, tries the
+Vulkan path, and enters the frame loop.
 
-**Runtime packaging trick.** `src/rt.zig`: on macOS the entire backend (windowing, renderer, text, layout, paint) compiles once into `libnanoui-rt.a`; the app root links it, so editing an app's view re-analyzes only the app. An explicit SafeAllocator wraps debug builds. Consequence for us: nothing similar exists in Phantom; worth adopting later for the widget layer (measure first: our app rebuilds are already fast).
+Required globals are `wl_compositor`, `wl_shm` and `xdg_wm_base`. `wl_seat` and
+`wl_data_device_manager` are optional. A headless compositor may advertise no
+seat and no data device, and the window still opens and renders; keyboard,
+pointer, IME and clipboard are disabled with a diagnostic.
 
-**Platform abstraction is compile-time, not dlopen-table-per-OS.** `src/platform.zig`: `switch (os)` selects `linux/`, `windows/`, `android/`, `ios/`, `macOS` modules at comptime; `runFor(seconds)` is the headless time-advance hook used between frames in tests.
+The runtime has two pacing modes:
 
-**Linux = GTK, dlopen'd, hand-written tables.** `src/linux/gtk.zig` (352 lines) loads `libgtk-4.so.1` (else `libgtk-3.so.0`) plus GLib/GObject/cairo via dlopen/dlsym, declares the whole API as three Zig structs (`Api`, `Api3`, `Api4`) of `*const fn(...)` fields — the exact same *technique* Phantom uses for libwayland-client. It even loads `gtk4-layer-shell` ahead of GTK for layer-surface windows (`LayerShell` struct) — a real `zwlr_layer_shell_v1` client today, behind GTK. `NANOUI_GTK=3` forces the older path.
+- **WSI.** `vkAcquireNextImageKHR` blocks until the compositor releases an
+  image, so the loop pumps Wayland with a zero timeout, renders and presents,
+  then repeats. The swapchain is the vsync pacer.
+- **Software `wl_shm`.** `wl_surface.frame` callbacks set `frame_due`. The loop
+  blocks in `poll` until the Wayland socket has data, a frame callback arrives,
+  or a key-repeat deadline expires. A key-repeat deadline is capped at one
+  second so a held key cannot freeze the loop.
 
-**How frames are presented on Linux (the part that matters).** The window's content widget is either `GtkGLArea` (GPU) or `GtkDrawingArea` (CPU/cairo) (`src/linux/surface.zig`, `src/linux/surface_gtk4.zig`). The GL path requests **OpenGL 3.0**; if GTK hands back an OpenGL ES context (NVIDIA's EGL does), the renderer is switched to ES by reading `GL_VERSION` at runtime (`src/linux/glarea.zig::start`). There is **no CPU fallback by default** on Linux — `NANOUI_RENDERER=cpu` is the opt-in. So on Linux nanoui is: GTK window → GtkGLArea → GLEW-less hand-loaded GL → their renderer → compositor (via EGL inside GTK). **nanoui has no direct Wayland/Vulkan path on Linux.** Idle CPU = 0 only because nothing ticks when nothing changes.
+Events are queued in `pending_events`. String payloads, such as paste text, are
+copied into an events arena so they outlive the protocol read that produced
+them. The queue is drained once per frame; the arena is reset after the frame.
+`Runtime.postEvent` uses the same queue, which gives tests and the benchmark a
+deterministic input path.
 
-**Text** is their own TrueType reader/shaper (`src/ui/text_tt.zig`, `src/ui/rich*.zig`, `src/ui/shaper.zig`) with wrap caches (`wrap_cache.zig`), glyph atlas (`atlas_tt.zig`), CJK break rules (`cjk_break.zig`), and composite-glyph support. Sizable but comparable to Phantom's stack (Phantom: SFNT parser + R8 atlas — nanoui has richer shaping: grapheme clusters, bidi? they have `spans` + composite; depth here is theirs, we have parity on the basics only).
+`PHANTOM_MAX_FRAMES` caps the loop for headless runs. `PHANTOM_DUMP_FRAME` writes
+a PPM after each presented frame. `PHANTOM_TRACE_STARTUP=1` prints phase marks
+for globals, configure, shm objects, font and atlas, Vulkan instance and device,
+and the text pipeline.
 
-**Layout is two-pass flexbox** (`src/ui/layout.zig`): `measure` bottom-up sizes from content; `arrange` top-down distributes free space among grow boxes. Widget answers come from the previous frame's layout (widgets read last frame's rects — documented contract, avoids a second layout pass per interaction).
+## Memory ownership
 
-**Motion** (`src/ui/motion.zig`, 220 lines + 25 helpers): physical spring, mass 1, stiffness `(2π/response)²`, damping `4π·damping/response`, **stepped at 480 Hz** with semi-implicit Euler; tweens are CSS cubic-beziers; entries keyed by `wyhash(id ^ salt)` in an AutoHashMap; entries not asked for in 120 frames are pruned (bounded state); Reduce Motion drops state and jumps to target. This is a clean, copyable *design* (we implement our own).
+Phantom uses explicit allocators rather than a global heap abstraction.
 
-**Tester / snapshot harness** (`src/ui/tester.zig`, `tester_script.zig`): the same `frame()` a window runs, input simulated in-process (clickText/typeText/scroll), clock advanced by `dt = 1/60`, frames rendered offscreen — Metal on macOS, **the portable CPU raster where text is nanoui's own** — to PNG. `--nanoui-snapshot=shot.png --nanoui-script="click:X;type:Y"` and a `--nanoui-wait` for async content; plus `--nanoui-play` for paced demo playback. This is the exact shape of our `phantom snapshot` target; nothing here is beyond our means (our software-shm path already renders offscreen).
+- The `Runtime` allocates long-lived objects with `std.heap.page_allocator`:
+  the Wayland connection, the shm buffer, the quad buffer and optional
+  swapchain boxes.
+- The UI has a per-frame arena. Widget declarations, layout nodes, draw
+  commands and generated text runs live for one frame and are released at the
+  end. Rects needed for hit-testing are copied into `prev_rects`, which survives
+  the reset.
+- Paste and IME payloads use a separate events arena, reset after dispatch.
+- The terminal server owns its panes and grids through an allocator passed at
+  `Server.init`. Each pane owns a PTY, a replay buffer and a grid; `removePane`
+  releases them.
+- Font data is borrowed when supplied through `Options.font_data`. A font passed
+  through `Options.font_path` is read and owned by the runtime. The bundled font
+  and license reach the app through the `resources` anonymous import.
 
-**hillclimb** (`hillclimb/`): benchmark scenes built offscreen, 30 frames warmup → 300 measured ×3, lowest median kept; per-scene CPU build/layout/paint, encode, GPU timestamps, process CPU/frame, draw-item counts; compares vs previous run and best run, ±5% noise band; history.jsonl. **This is the methodology contract we should adopt for our comparative claims** (D8/D9) instead of asserting wins.
+This design keeps allocation out of the frame hot path where possible and makes
+lifetimes visible at the call site.
 
-**Formal methods**: `lean-proofs/` contains real Lean 4 proofs (SurfaceLifecycle, RetainedScroll, LiveResize, BuildSplit, Speedometer3*, NanomonRankings…). Ambitious — unusual and credible; we don't need to match it to compete, but it signals the project culture: prove the model, then the pixels.
+## Wayland wire layer
 
-**CI for Linux** is a container with GTK 3+4, WebKitGTK, Xvfb (`tools/linux.Dockerfile`) — they test through GTK, so a virtual X server suffices. Our CI needs a headless **Wayland** compositor (wlroots headless or cage) instead; GTK can't help us.
+`src/os/linux/wayland/` does not use `libwayland`'s generated stubs or
+`wayland-scanner` output at build time. It contains a handwritten client that
+speaks the wire protocol directly.
 
-**The 600-line limit** is enforced in build (`tools/lines.zig`, `zig build lines`) — every module stays reviewable; a policy with teeth.
+- `client.zig` opens the Unix socket from `WAYLAND_DISPLAY`, performs the
+  registry roundtrip, and dispatches events by object id.
+- Messages use the 8-byte Wayland header: object id, then size and opcode packed
+  into a 32-bit word. Arguments are decoded according to the interface tables.
+- File descriptors travel through `SCM_RIGHTS`. The client uses this for the
+  keyboard keymap, data offers and `wl_shm` pools.
+- `wl_shm` buffers are created from a `memfd`, sized with `ftruncate`, mapped
+  with `mmap`, and attached to a surface with damage and commit.
+- `wayland_tables.zig` is generated by `tools/gen_wayland_tables.py` and checked
+  into the tree. The generator reads the protocol XML and emits interface names,
+  request signatures and event signatures. Regenerating it is a deliberate
+  change, not a build step.
+- Fixed-point arguments use 24.8 encoding for coordinates and transforms.
 
-## 2. MyGo (Go) — the same story one level down in effort
+`tools/gen_wayland_tables.py` also documents the subset of protocol objects the
+runtime binds: compositor, shm, seat, output, data device manager, xdg shell,
+text input and the related objects used by the terminal and UI layers.
 
-**Linux surface is GTK too.** `internal/linux/surface.go`: a `GtkGLArea` (GL path) or `GtkDrawingArea` (cairo CPU path) — frames drawn in memory are paced by **GTK's frame clock**; input through `GtkIMContext`; a `TickCallback` paints the CPU path before GTK repaints. No Vulkan, no direct Wayland, no scanout. purego (dlopen) instead of cgo.
+## Vulkan layer
 
-**DMA-BUF exists only as a workaround** (`internal/linux/dmabuf.go`): it *disables* WebKitGTK's DMA-BUF renderer (blank windows on NVIDIA/VMs), probed via `LinkDMABUFProbe`, env kill-switch honoured. **No zero-copy import/export for app content** — same as everyone else.
+`src/gpu/vulkan/loader.zig` loads `libvulkan.so.1` with `dlopen` and resolves the
+entry points the runtime uses. There is no `-lvulkan` at link time and no
+generated binding. The loader also resolves the instance and device dispatch
+entry points, so the same function table works for global, instance and device
+commands.
 
-**Partial redraw is implemented and tested** (`internal/gpu/damage.go`): per-buffer age tracking (`maxAges=4`), up to 8 dirty rectangles (`maxRects=8`), scissored redraws over preserved buffers, EGL buffer-age awareness. This is the most complete damage implementation in the field — directly relevant to our D4 (damage-driven redraw); we'll study its semantics before writing ours.
+`device.zig` declares the C ABI structs as Zig `extern struct` values. The
+layout was checked against `/usr/include/vulkan/vulkan.h` with a gcc `offsetof`
+and `sizeof` probe and a Zig `@offsetOf` and `@sizeOf` probe: 114 fields, all
+identical. Handles are `*anyopaque`, which is 8 bytes on LP64, the same as the C
+API.
 
-**Frame pacing**: both nanoui and MyGo ride GTK's frame clock for vsync — zero compensation for a compositor that throttles; we have the opposite (we own the frame callback).
+The graphics path has three pieces:
 
-**Scale check**: MyGo is thousands of files (clipboard, trays, portals, media, notifications, i18n, updater, plugins): a full platform-services framework with packaging (nsis, rpm, PKGBUILD, installers, signed updates). Feature-parity is a lifetime; depth-parity on Linux is not their game either.
+- `frame.zig`: an offscreen `R8G8B8A8_UNORM` target, a fullscreen triangle and a
+  push-constant fragment shader, followed by `vkCmdCopyImageToBuffer` into a
+  host-visible coherent buffer. Used by exact-pixel tests and the software
+  present path.
+- `text.zig`: a host-visible vertex buffer with position, uv and rgba per
+  vertex; a device-local R8 atlas texture with sampler and descriptor set; one
+  graphics pipeline; the same copy-to-host path.
+- `swapchain.zig`: `VK_KHR_wayland_surface` plus `VK_KHR_swapchain` for direct
+  presentation. It owns images, views, framebuffers and a render pass compatible
+  with the text pipeline. Resize recreates the swapchain at the new extent and
+  falls back to shm present if recreation fails.
 
-## 3. GPUI (Zed, Rust) — crate-mediated but genuinely deep
+Fragment shaders write `vec4(b, g, r, a)` so the host copy is already
+`B,G,R,A`, which is wl_shm ARGB8888 on little-endian. The clear color is given in
+BGRA order for the same reason. Pixel coordinates map to NDC with a positive
+height viewport: `ndc.y = y / height * 2 - 1`.
 
-**Linux backend** `crates/gpui_linux/`: `wayland-client` (Rust crates, not hand-bound), `gpui_wgpu` (**wgpu → Vulkan**), `calloop-wayland-source` event loop, `smithay`-family protocols, layer_shell support, X11 via `x11rb`, `accesskit_unix` for **accessibility on Linux**, ashpd for portals, 2627-line `wayland/window.rs` with frame-callback-gated presentation. No `wp_linux_drm_syncobj` explicit sync yet; wgpu is a translation layer on top of Vulkan (some driver wins, some overhead vs our direct binding). They support X11 as a first-class citizen; we deliberately don't.
+Shaders are GLSL 450, compiled to SPIR-V 1.0 with `glslc -O`, validated with
+`spirv-val`, and embedded with `@embedFile`. The build does not run a shader
+compiler.
 
-**Reading of it**: GPUI is what we are doing, implemented in Rust with crates, hardened by Zed's user base, and optimized for a single app (an editor), not a toolkit anybody can pick up. Its Linux quality today is still visibly younger than macOS (repeat community reports of Wayland flakiness; we can't verify claims beyond code, so: noted, not relied on).
+## Text engine
 
-## 4. What this changes in our position (verified, not vibes)
+The text stack is written from zero and has no FreeType or HarfBuzz dependency.
 
-| claim | verification | consequence |
-|---|---|---|
-| no Linux incumbent runs without GTK except us | nanoui/mygo source above | Phantom's zero-GTK path is the moat; keep it |
-| direct Vulkan present is table stakes *for us*, unknown to them | their GL/EGL paths | our WSI work stands; D1–D4 widen the gap |
-| snapshot testing is proven possible in pure Zig | nanoui testimonial `tester.zig` | D9 is schedulable now |
-| damage-driven redraw is proven hard but tractable | mygo `internal/gpu/damage.go` + gpui absence | D4 needs buffer-age equivalent on our WSI path (swapchain acquire tells us image index; we can track ages) |
-| frame pacing via GTK clock vs via frame callback | both | ours is more direct; explicit sync is still the true leap |
-| Lean proofs are not mandatory to be credible | their hillclimb was enough to make their case | we adopt measurement discipline (D8/D9) |
+- `font.zig` parses the SFNT table directory, cmap formats 4 and 12, `loca` and
+  `glyf` for simple and composite glyphs, and `head`, `hhea` and `hmtx` for
+  metrics. Composite glyphs support translation and 2×2 transforms, enough for
+  Latin accents. There is no kerning and no shaping.
+- `raster.zig` flattens quadratic Bezier curves adaptively in pixel space, fills
+  with a nonzero-winding scanline algorithm, takes four vertical subsamples and
+  computes exact horizontal coverage. Output is 8-bit coverage. The rasterizer
+  is deterministic: the same outline at the same size produces the same bytes.
+- `atlas.zig` packs glyphs into a 1024×1024 R8 shelf atlas. Texel (0,0) is
+  reserved white so solid rectangles can sample the same texture as text. It
+  decodes UTF-8, measures text, and can draw on the CPU with source-over
+  blending for the software path.
+- Glyphs are cached by font, glyph id and pixel size. Missing glyphs use the
+  fallback list in `Options.fallback_font_paths`; an explicit font that fails to
+  load is an error, not a silent substitution.
 
-## 5. Concrete adoptions & adaptations (not copies)
+What the engine does not do is as important as what it does: no bidi reordering,
+no complex-script joining, no ligatures, no mark positioning, no normalisation.
+Arabic, Hebrew and Indic text therefore renders in logical order with
+disconnected letters. Grapheme clustering and Latin editing are implemented.
 
-1. **`phantom snapshot` + Tester parity** — model exactly nanoui's `Tester` (same frame fn, scripted input, hand clock, offscreen PNG). Our CPU raster already renders offscreen; wire `ui.uiFrame` into a `test` step — see D9.
-2. **Springs** — implement our own 480 Hz spring with wyhash-keyed entries and 120-frame pruning; reduce-motion aware. No emojis, no copied curve tables.
-3. **hillclimb-style harness** — port the *methodology* (warmup/measure/best-of-N, ±5% noise, jsonl history) to a Phantom bench app; compare against janus scenes first (our own regression gate), then optionally nanoui scenes later with attribution.
-4. **600-line policy** as review guidance in CONTRIBUTING.md (not enforced in CI yet; nanoui enforces it — consider `zig build lines` after first gallery lands).
-5. **Frame callbacks** — GPUI and we both gate presents on `wl_callback.done`; D1 replaces this with syncobj-timeline acquire on capable compositors (Mutter/KWin) with graceful fallback — uncontested by anyone reviewed here.
-6. **Linux CI via headless Wayland**, not Xvfb, stated explicitly to avoid nanoui's pattern.
-7. **libnanoui-rt.a-style precompiled runtime** — later; measure Phantom's rebuild times first.
-8. **dmabuf interchange** — MyGo only *disables* WebKit's; GPUI doesn't use it; we implement it (D3) and lead.
+## Layout and UI
 
-## 6. Licensing of influence
+`layout.zig` implements a flexbox subset with two passes. The measure pass walks
+bottom-up and produces intrinsic sizes for fixed, fit and grow boxes. The arrange
+pass walks top-down and assigns rects, distributing free space among grow boxes
+and stretching children on the cross axis. Supported properties are row and
+column direction, gap, padding, fixed, grow and fit sizes, and cross-axis
+stretch. There is no wrap and no align or justify beyond stretch.
 
-nanoui MIT, MyGo MIT, GPUI Apache-2.0. All permit reading and architectural influence with attribution. Phantom will implement its own equivalents (already the case for our text/VT/layout stacks) and keep THIRD_PARTY_NOTICES precise if any file is adapted directly. No verbatim ports.
+`ui.zig` is immediate mode. Each frame starts with `begin`, widgets append layout
+nodes and draw commands, and `end` runs layout, emits `DrawCmd`s and rebuilds the
+semantics ledger. Buttons read the previous frame's rects for hit-testing
+because the current frame's arena is reset after present. This is a deliberate
+one-frame contract: a widget answers input from the geometry the user saw.
 
-## 7. What remains genuinely unknown until we build it
+`semantics.zig` walks the same tree and records role, name, description, value,
+logical bounds, focus, disabled, checked and expanded state, and actions. Ids are
+hashes of content and path, so they survive unrelated tree edits. Two snapshots
+are kept so a reader can finish frame N while frame N+1 is built.
+`PHANTOM_A11Y_DUMP` writes the current snapshot as deterministic JSON. There is
+no AT-SPI or D-Bus client behind it.
 
-- nanoui's text shaping beats ours today (composite glyphs, grapheme clusters). Verify our atlas path under Arabic/Indic/emoji and close the gap — that is a real feature gap, not ideology.
-- MyGo's damage.go delta semantics vs our quad batching: unverified interplay; spike required before D4 is scheduled.
-- Whether `umbriel` supports `wp_linux_drm_syncobj_v1` for D1 (affects D1 fallback scope) — needs a compositor matrix test (Mutter 48+/KWin 6.2+ do).
+## Terminal stack
 
-## 8. Addendum — nanomon / nanoterm (app-level proof)
+`src/term/` is independent of the UI and is exposed as the `phantom-term` module.
 
-Already covered in LANDSCAPE.md; source confirms the pattern: pinned nanoui commit, `ui.Tester`-driven page tests writing /tmp PNGs, samples-only-while-visible, virtualized table, `/proc` on Linux, GTK runtime dep on Linux releases (libgtk-3-0 + fonts-dejavu-core) — i.e., the strongest shipping Zig terminal/monitor to date ships with a GTK floor we don't have.
+- `vt.zig` is a state-machine parser for ground, escape, CSI, OSC, OSC-escape and
+  charset states. It handles cursor movement, erase, insert and delete, scroll
+  regions, alternate screen, OSC titles, truecolor, 256-color palettes, UTF-8
+  decoding and the kitty keyboard protocol.
+- `grid.zig` stores cells with attributes and colours, a scrollback ring and a
+  viewport separate from the live bottom. Scrolling, selection and resize are
+  grid operations.
+- `pty.zig` opens a pseudo-terminal pair and spawns a child. Reads are
+  nonblocking and feed the parser.
+- `server.zig` runs a Unix-socket server with one JSON object per line. The
+  operations are `hello`, `ls`, `spawn`, `split`, `send` (also `input`),
+  `capture`, `run`, `resize`, `close`, `attach` and `detach`. It keeps a bounded
+  replay buffer per pane, tracks waits, reaps zombies and keeps running when a
+  pane dies.
+- `render.zig` turns a visible grid into quads for the UI, using the same atlas
+  and colour model as the rest of Phantom.
 
-## 9. Corrections to earlier claims (honesty log)
+The server is a library component. The `phantom` CLI does not start it, and an
+app that does not import `phantom-term` carries none of it.
 
-- LANDSCAPE.md said nanoui “Linux requires OpenGL; CPU only with NANOUI_RENDERER=cpu” — **confirmed by source** (`glarea.zig` header). The sentence stays.
-- “nanoui has no direct Wayland path” — **confirmed**: GTK/EGL everywhere on Linux; no wl_surface outside GTK.
-- “mygo has damage tracking” — **upgraded from suspicion to verified** (`internal/gpu/damage.go`, tests in `damage_test.go`).
-- “gpui has accessibility on Linux” — confirmed: `accesskit_unix` optional dep behind `wayland`/`x11` features.
-- “gpui uses wgpu” — confirmed (`gpui_wgpu` with `font-kit`).
-- “nanoui renders on Metal/D3D11/CPU elsewhere” — confirmed (`metal.zig`, `d3d11*.zig`, `cpu raster via portable renderer`).
+## Audio sink
 
-## 10. Provenance
+`src/audio/` is exposed as `phantom-audio`. `sink.zig` defines a `Config` with
+format, channels and sample rate, a `VTable`, and a `Sink` wrapper. `open`
+selects a backend:
 
-- `git clone --depth 1 --filter=blob:none https://github.com/justrach/nanoui` → `dd37daada8aee51bbd45ff4bd2d3681531a5d2ab` (2025-01-06)
-- `git clone --depth 1 --filter=blob:none https://github.com/egoist/mygo` → HEAD @ 2025-01-06 (see `git log -1` in clone)
-- `curl` raw.githubusercontent.com/zed-industries/zed/main (Cargo.toml, linux/wayland.rs, wayland/display.rs, 2627-line wayland/window.rs) + GitHub git-trees API (tree truncated at 5364 entries; enough to locate crates)
+- `null`: accepts and discards samples. Used by tests and by apps that need a
+  sink without an audio server.
+- `wav`: writes a RIFF/WAVE file. The test suite uses it for round trips,
+  including 16-bit and 24-bit PCM and float32.
+- `alsa`: loaded through `dlopen`, with bounded setup and clean failure when the
+  library or device is absent.
+- `pulse`: loaded through `dlopen`, with the same clean-failure rule.
+
+Backends are optional at runtime. A missing audio server does not abort an app;
+the caller can fall back to `null` or report the error. `enumerate` reports which
+backends are present without opening a device.
+
+## Measurement
+
+`metrics.zig` is disabled unless `PHANTOM_METRICS_JSON` is set. When enabled it
+records frame intervals, queue-to-present latency, CPU time from
+`getrusage(RUSAGE_SELF)`, RSS from `/proc/self/status`, and first-frame time. It
+prints one `PHANTOM_METRICS` line and writes the same data as JSON. The summary
+copies sample arrays before sorting, so reading it does not consume the series.
+
+`PHANTOM_FRAME_TIMING=1` prints build, layout, encode and render phases per
+300-frame window after 30 warmup frames. `render_ms` includes presentation
+synchronisation and is not a GPU timestamp.
+
+The benchmark harness lives in `tools/bench/`. It starts a private headless
+weston, runs Phantom's Vulkan and shm paths plus GTK4 and Qt6 reference programs
+on the same scene, and aggregates medians. It never opens a window on the
+desktop and never calls `zig build` itself. Results and definitions are in
+`docs/BENCH.md`.
+
+## Tests and gates
+
+`zig build test` compiles each module as its own test binary. Modules that call
+`dlopen` or `dlsym` link libc. The suite covers the Wayland tables and protocol
+markers, Vulkan device and frame paths, text parsing and rasterization, layout,
+widgets, semantics, IME state, key repeat, terminal parsing and the server
+protocol, audio, and the standalone consumer.
+
+Hardware tests use whatever ICD is active. `VK_ICD_FILENAMES` and
+`VK_INSTANCE_LAYERS` select lavapipe and validation in CI. Artifacts go to
+per-test `.zig-cache/tmp` directories.
+
+Static gates:
+
+- `zig build check-name` rejects the retired product name in tracked files and
+  filenames.
+- `zig build check-standalone` checks `NEEDED` entries, dynamic symbols and
+  stripped bytes, then starts the hello app under `env -i`.
+- `zig build consumer` builds and runs `tests/consumer/`, which depends on
+  Phantom only through `build.zig.zon`.
+- `zig build verify` runs the unit suites and all three gates.
+
+`zig build snapshot` is a local software-frame gate. It renders a frame and
+compares its SHA-256 with `tests/golden/hello.sha256`. The golden is tied to the
+compositor's window geometry, so the gate is not part of headless CI and fails
+when the compositor chooses a different size.
