@@ -247,9 +247,9 @@ about a third of GTK4. The Vulkan path's resident memory is dominated by the
 NVIDIA driver's per-client floor: the same scene without Vulkan peaks at 7.1 MB,
 while the Vulkan process peaks at 299.9 MB. GTK4's comparable process peaks
 higher at 478.5 MB, and Qt6 lower at 62.6 MB. The number is not presented as a
-win. Peak RSS and startup time moved by more than 50 percent between sessions on
-this host with the same binaries, so treat those rows as a snapshot of one
-session.
+win. Peak RSS moved by more than 50 percent between sessions on this host with
+the same binaries, and startup moved by about a fifth, so treat those rows as a
+snapshot of one session.
 
 `render_ms` is not a GPU timestamp. No GPU-time or present-path superiority
 claim is made. Definitions, raw JSON and caveats are in `docs/BENCH.md` and
