@@ -77,11 +77,10 @@ Medians of three runs:
 - One machine, one driver, one compositor. A lavapipe, Intel and AMD baseline is
   missing.
 - Frame pacing and CPU numbers move by roughly 10 to 20 percent between sessions
-  on a busy host. Peak RSS and startup time move more: the same binaries
-  differed by more than 50 percent in peak RSS across sessions on this host
-  while frame and CPU medians stayed within a few percent. Compare rows inside
-  one session, and rerun on a quiet machine before treating a small difference
-  as real.
+  on a busy host. Peak RSS moves much more: the same binaries differed by more
+  than 50 percent across sessions on this host while frame and CPU medians
+  stayed within a few percent. Compare rows inside one session, and rerun on a
+  quiet machine before treating a small difference as real.
 - The two Phantom rows are the same scene and the same binary with different
   present paths. The wl_shm row exists as a portability fallback, not as the
   recommended desktop mode.
