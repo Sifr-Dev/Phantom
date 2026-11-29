@@ -1,4 +1,4 @@
-//! sifr framework root module — first vertical slice: native GPU surface.
+//! Phantom surface proof — framework root module — first vertical slice: native GPU surface.
 //! Pure-Zig Wayland client + wl_shm diagnostic presentation.
 //! Stage A of FIRST-VERTICAL-SLICE.md.
 const std = @import("std");
@@ -244,10 +244,10 @@ pub const Application = struct {
 
         // Set title and app id
         var title_cursor = wayland.Cursor{};
-        title_cursor.str("sifr");
+        title_cursor.str("phantom");
         try conn.send(ids.toplevel.?, 2, title_cursor.slice());
         var appid_cursor = wayland.Cursor{};
-        appid_cursor.str("sifr");
+        appid_cursor.str("phantom");
         try conn.send(ids.toplevel.?, 3, appid_cursor.slice());
 
         // Initial commit
@@ -267,7 +267,7 @@ pub const Application = struct {
                 configured = true;
             }
         }
-        std.debug.print("sifr: xdg toplevel configured (serial {d})\n", .{serial});
+        std.debug.print("phantom: xdg toplevel configured (serial {d})\n", .{serial});
 
         // Create wl_shm diagnostic buffer
         const width: u32 = 640;
@@ -287,7 +287,7 @@ pub const Application = struct {
             vk = v;
             if (device.createDevice(&vk, &dev)) |_| {
                 const a = atlas_mod.TextAtlas.init(std.heap.page_allocator, resources.default_font, UI_PX) catch |e| {
-                    std.debug.print("sifr: embedded font initialization failed: {s}\n", .{@errorName(e)});
+                    std.debug.print("phantom: embedded font initialization failed: {s}\n", .{@errorName(e)});
                     return error.FontLoadFailed;
                 };
                 atlas = a;
@@ -303,7 +303,7 @@ pub const Application = struct {
             } else |_| {}
         } else |_| {}
         const gpu_ui = ui != null and gt != null;
-        std.debug.print("sifr: render path = {s}\n", .{if (gpu_ui) "vulkan-gpu-ui" else "software-shm"});
+        std.debug.print("phantom: render path = {s}\n", .{if (gpu_ui) "vulkan-gpu-ui" else "software-shm"});
 
         // Create shm pool and buffer
         ids.shm_pool = ids.new();
@@ -361,7 +361,7 @@ pub const Application = struct {
                     ui = null;
                     continue;
                 };
-                u.label("Cipher — native GPU UI", ui_mod.COLOR_TEXT) catch {};
+                u.label("Phantom — native GPU UI", ui_mod.COLOR_TEXT) catch {};
                 u.label(clicks_str, ui_mod.COLOR_TEXT_DIM) catch {};
                 if (u.button("Click me") catch false) clicks += 1;
                 u.endPanel();
@@ -375,7 +375,7 @@ pub const Application = struct {
                     continue;
                 };
                 gt.?.render(&vk, &dev, quads[0..n]) catch {
-                    std.debug.print("sifr: gpu render failed, falling back to software\n", .{});
+                    std.debug.print("phantom: gpu render failed, falling back to software\n", .{});
                     ui = null;
                     gt = null;
                     continue;
@@ -472,7 +472,7 @@ pub const Application = struct {
                 }
 
                 if (event.sender == wayland.WL_DISPLAY and event.opcode == 0) {
-                    std.debug.print("sifr: wayland error\n", .{});
+                    std.debug.print("phantom: wayland error\n", .{});
                     return error.ProtocolError;
                 }
             }
@@ -488,7 +488,7 @@ pub const Application = struct {
         if (ids.shm_pool) |id| try conn.send(id, 1, &.{});
         if (ids.surface) |id| try conn.send(id, 0, &.{});
 
-        std.debug.print("sifr: WAYLAND_PROTOCOL_OK frames={d}\n", .{frame_index});
+        std.debug.print("phantom: WAYLAND_PROTOCOL_OK frames={d}\n", .{frame_index});
     }
 };
 

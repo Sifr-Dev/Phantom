@@ -1,4 +1,4 @@
-//! Input model for the Cipher framework: evdev keycodes -> semantic keys +
+//! Input model for the Phantom framework: evdev keycodes -> semantic keys +
 //! unicode chars (US layout; layout handling via xkb keymaps is a documented
 //! limitation), modifier tracking, and the Event union apps consume.
 const std = @import("std");

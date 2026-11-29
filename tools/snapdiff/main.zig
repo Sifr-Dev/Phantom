@@ -1,8 +1,8 @@
 //! snapdiff — snapshot contract gate for rendered frames.
 //!
 //! The software-shm path is byte-deterministic on this machine (verified
-//! 2026-11-19: identical md5/sha256 across runs of `cipher-hello` with
-//! CIPHER_FORCE_SOFTWARE=1). This tool hashes a dumped frame and compares
+//! 2026-11-19: identical md5/sha256 across runs of `phantom-hello` with
+//! PHANTOM_FORCE_SOFTWARE=1). This tool hashes a dumped frame and compares
 //! it against a checked-in golden hash, so a rendering regression fails
 //! loudly instead of shipping silently.
 //!

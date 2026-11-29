@@ -4,12 +4,12 @@ _Measured on this host (Ryzen 7 7435HS, RTX 4060 Laptop, Wayland/umbriel,
 Zig 0.17.1, Linux). Nanoui column = the hillclimb binary built from the
 2026-11-18 clone, run unmodified on this host (its `--only nanoui` scenes;
 `hillclimb/README.md` methodology: 30 warmup, 300 frames ×3, lowest median;
-our host-rendered CPU phases). Phantom column = `cipher-bench` (this repo,
+our host-rendered CPU phases). Phantom column = `phantom-bench` (this repo,
 examples/bench), same host, same date, WSI present; per-300-frame window
 arithmetic means, three repeats, warmup 30 frames excluded once per process.
 The harness does not calculate a median or choose the best repeat._
 
-| scene | nanoui frame CPU (their labels: build+layout+paint) | cipher build+layout | cipher build+layout+encode | nanoui encode CPU |
+| scene | nanoui frame CPU (their labels: build+layout+paint) | phantom build+layout | phantom build+layout+encode | nanoui encode CPU |
 |---|---:|---:|---:|---:|
 | text (300 changing labels) | **0.374 ms** | 0.103 + 0.038 = **0.141 ms** | **0.166 ms** | 4.34 ms (CPU raster) |
 | boxes (600 moving boxes) | **0.238 ms** | 0.127 + 0.016 = **0.143 ms** | **0.146 ms** | 75.5 ms (CPU raster) |
@@ -26,7 +26,7 @@ Repeat-to-repeat variance ≤ 2% per scene (build: 0.101–0.103 text,
 
 The scene now renders 600 moving rounded rectangles with shadows. It was
 rebuilt with `zig build -Doptimize=ReleaseSmall` and run on the same host and
-compositor with `CIPHER_FRAME_TIMING=1 ./zig-out/bin/cipher-bench --scene boxes`.
+compositor with `PHANTOM_FRAME_TIMING=1 ./zig-out/bin/phantom-bench --scene boxes`.
 These are arithmetic means over independent 300-frame windows after warmup:
 
 | Window | Build | Layout | Encode | Build+layout | Including encode | `render_ms` |
@@ -77,7 +77,7 @@ presents through the RTX 4060 (Vulkan/WSI). Therefore:
 - **Valid comparisons** (CPU compute is CPU in both suites): layout, widget
   build, and quad/command encoding — the `build/layout/encode` columns above.
 - **Invalid as product claims**: any CPU-rasterized presentation comparison.
-  The software-shm path exists in cipher purely as a portability fallback for
+  The software-shm path exists in phantom purely as a portability fallback for
   machines without a Vulkan ICD; on this host it is not a shippable mode, is
   unmeasured, and is never claimed. Nanoui's Linux "frame CPU" reproduced on
   this host via their CPU-raster path, but that path is not the one this host
@@ -94,16 +94,16 @@ presents through the RTX 4060 (Vulkan/WSI). Therefore:
 ## How to reproduce
 
 ```sh
-# cipher (this repo): per scene, three repeats of 300 measured frames
+# phantom (this repo): per scene, three repeats of 300 measured frames
 zig build -Doptimize=ReleaseFast
-CIPHER_FRAME_TIMING=1 ./zig-out/bin/cipher-bench --scene text
-CIPHER_FRAME_TIMING=1 ./zig-out/bin/cipher-bench --scene boxes
-CIPHER_FRAME_TIMING=1 ./zig-out/bin/cipher-bench --scene dashboard
+PHANTOM_FRAME_TIMING=1 ./zig-out/bin/phantom-bench --scene text
+PHANTOM_FRAME_TIMING=1 ./zig-out/bin/phantom-bench --scene boxes
+PHANTOM_FRAME_TIMING=1 ./zig-out/bin/phantom-bench --scene dashboard
 # nanoui (clone of justrach/nanoui @ dd37daa, unmodified):
 cd hillclimb && zig build run -- --scene text,boxes,dashboard --only nanoui
 ```
 
-`CIPHER_FRAME_TIMING=1` prints one `CIPHER_BENCH` line per 300 measured frames
+`PHANTOM_FRAME_TIMING=1` prints one `PHANTOM_BENCH` line per 300 measured frames
 (warmup excluded; each line is that window's mean).
 
 ## Next measurement milestones

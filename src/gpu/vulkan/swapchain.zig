@@ -186,7 +186,7 @@ pub const Swapchain = struct {
         else
             d.VK_COMPOSITE_ALPHA_INHERITED_BIT_KHR;
 
-        // Readback is used only when CIPHER_DUMP_FRAME is requested. The
+        // Readback is used only when PHANTOM_DUMP_FRAME is requested. The
         // image still needs TRANSFER_SRC usage at creation time.
         const usage = d.VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | d.VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
 

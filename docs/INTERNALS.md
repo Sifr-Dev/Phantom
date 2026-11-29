@@ -20,7 +20,7 @@ Clones (all 2026-11-18/19): `justrach/nanoui @ dd37daa`, `egoist/mygo @ main`, `
 
 **Motion** (`src/ui/motion.zig`, 220 lines + 25 helpers): physical spring, mass 1, stiffness `(2π/response)²`, damping `4π·damping/response`, **stepped at 480 Hz** with semi-implicit Euler; tweens are CSS cubic-beziers; entries keyed by `wyhash(id ^ salt)` in an AutoHashMap; entries not asked for in 120 frames are pruned (bounded state); Reduce Motion drops state and jumps to target. This is a clean, copyable *design* (we implement our own).
 
-**Tester / snapshot harness** (`src/ui/tester.zig`, `tester_script.zig`): the same `frame()` a window runs, input simulated in-process (clickText/typeText/scroll), clock advanced by `dt = 1/60`, frames rendered offscreen — Metal on macOS, **the portable CPU raster where text is nanoui's own** — to PNG. `--nanoui-snapshot=shot.png --nanoui-script="click:X;type:Y"` and a `--nanoui-wait` for async content; plus `--nanoui-play` for paced demo playback. This is the exact shape of our `cipher snapshot` target; nothing here is beyond our means (our software-shm path already renders offscreen).
+**Tester / snapshot harness** (`src/ui/tester.zig`, `tester_script.zig`): the same `frame()` a window runs, input simulated in-process (clickText/typeText/scroll), clock advanced by `dt = 1/60`, frames rendered offscreen — Metal on macOS, **the portable CPU raster where text is nanoui's own** — to PNG. `--nanoui-snapshot=shot.png --nanoui-script="click:X;type:Y"` and a `--nanoui-wait` for async content; plus `--nanoui-play` for paced demo playback. This is the exact shape of our `phantom snapshot` target; nothing here is beyond our means (our software-shm path already renders offscreen).
 
 **hillclimb** (`hillclimb/`): benchmark scenes built offscreen, 30 frames warmup → 300 measured ×3, lowest median kept; per-scene CPU build/layout/paint, encode, GPU timestamps, process CPU/frame, draw-item counts; compares vs previous run and best run, ±5% noise band; history.jsonl. **This is the methodology contract we should adopt for our comparative claims** (D8/D9) instead of asserting wins.
 
@@ -61,7 +61,7 @@ Clones (all 2026-11-18/19): `justrach/nanoui @ dd37daa`, `egoist/mygo @ main`, `
 
 ## 5. Concrete adoptions & adaptations (not copies)
 
-1. **`cipher snapshot` + Tester parity** — model exactly nanoui's `Tester` (same frame fn, scripted input, hand clock, offscreen PNG). Our CPU raster already renders offscreen; wire `ui.uiFrame` into a `test` step — see D9.
+1. **`phantom snapshot` + Tester parity** — model exactly nanoui's `Tester` (same frame fn, scripted input, hand clock, offscreen PNG). Our CPU raster already renders offscreen; wire `ui.uiFrame` into a `test` step — see D9.
 2. **Springs** — implement our own 480 Hz spring with wyhash-keyed entries and 120-frame pruning; reduce-motion aware. No emojis, no copied curve tables.
 3. **hillclimb-style harness** — port the *methodology* (warmup/measure/best-of-N, ±5% noise, jsonl history) to a Phantom bench app; compare against janus scenes first (our own regression gate), then optionally nanoui scenes later with attribution.
 4. **600-line policy** as review guidance in CONTRIBUTING.md (not enforced in CI yet; nanoui enforces it — consider `zig build lines` after first gallery lands).

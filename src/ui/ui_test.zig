@@ -121,7 +121,7 @@ test "ui: panel+label+button emit draw commands; button click hit-tests across f
     // Frame 1: declare UI, no mouse.
     try ui.begin(640, 400, 0, 0, false, false, 1.0);
     try ui.panel(.{ .fixed = 300 }, .{ .fixed = 200 }, 12, 8);
-    try ui.label("Cipher", ui_mod.COLOR_TEXT);
+    try ui.label("Phantom", ui_mod.COLOR_TEXT);
     const clicked1 = try ui.button("OK");
     ui.endPanel();
     try ui.end();
@@ -156,7 +156,7 @@ test "ui: panel+label+button emit draw commands; button click hit-tests across f
     // Frame 2: same UI, mouse pressed at button center -> clicked.
     try ui.begin(640, 400, br.x + br.w / 2, br.y + br.h / 2, true, true, 1.0);
     try ui.panel(.{ .fixed = 300 }, .{ .fixed = 200 }, 12, 8);
-    try ui.label("Cipher", ui_mod.COLOR_TEXT);
+    try ui.label("Phantom", ui_mod.COLOR_TEXT);
     const clicked2 = try ui.button("OK");
     ui.endPanel();
     try ui.end();
@@ -165,7 +165,7 @@ test "ui: panel+label+button emit draw commands; button click hit-tests across f
     // Frame 3: mouse elsewhere -> not clicked.
     try ui.begin(640, 400, 500, 350, true, true, 1.0);
     try ui.panel(.{ .fixed = 300 }, .{ .fixed = 200 }, 12, 8);
-    try ui.label("Cipher", ui_mod.COLOR_TEXT);
+    try ui.label("Phantom", ui_mod.COLOR_TEXT);
     const clicked3 = try ui.button("OK");
     ui.endPanel();
     try ui.end();

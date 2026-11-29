@@ -1,4 +1,4 @@
-# Getting started with cipher
+# Getting started with phantom
 
 One binary, zero install footstep. Phantom apps are single executables that need
 nothing at runtime but a Wayland session and (for the GPU path) a Vulkan ICD.
@@ -6,7 +6,7 @@ No GTK, no Qt, no Electron, no toolkit of any kind inside the process.
 
 This guide is for someone who has never seen this repo. Every command below was
 run and verified on Linux with Zig 0.17.1 (Arch, Wayland compositor `umbriel`,
-NVIDIA RTX 4060). If a step fails for you, `cipher doctor` (below) tells you
+NVIDIA RTX 4060). If a step fails for you, `phantom doctor` (below) tells you
 which piece your machine is missing.
 
 ## 0. Requirements
@@ -14,7 +14,7 @@ which piece your machine is missing.
 - **Zig 0.17.1** from https://ziglang.org/download/ (or `zigup`)
 - A **Wayland** session (any compositor: GNOME, KDE Plasma, wlroots-based…)
 - A **Vulkan ICD** matching your GPU (NVIDIA/AMD/Intel), or the software ICD
-  (`vulkan-swrast` on Arch, `mesa-vulkan-drivers` on Debian) — cipher also
+  (`vulkan-swrast` on Arch, `mesa-vulkan-drivers` on Debian) — phantom also
   runs with zero GPU via its wl_shm + software-raster fallback and it's fine
 - **No installed font is required for the default UI.** Instrument Sans and
   its SIL OFL license are compiled into every app. Use `Options.font_data` for
@@ -28,17 +28,21 @@ this document does not pretend otherwise.
 ## 1. Build the framework + CLI
 
 ```sh
-git clone https://github.com/Sifr-Dev/Phantom.git Cipher
-cd Cipher
-zig build          # builds zig-out/bin/{sifr,cipher-hello,cipher}
+git clone https://github.com/Sifr-Dev/Phantom.git Phantom
+cd Phantom
+zig build          # builds zig-out/bin/{phantom-surface,phantom-hello,phantom}
 ```
 
-`cipher` is the framework's command-line tool:
+`phantom` is the framework's command-line tool:
 
 ```sh
-./zig-out/bin/cipher version    # cipher 0.1.0 (zig >= 0.17.1)
-./zig-out/bin/cipher doctor     # checks this machine, prints what's missing
+./zig-out/bin/phantom version    # phantom 0.2.0 (zig >= 0.17.1)
+./zig-out/bin/phantom doctor     # checks this machine, prints what's missing
 ```
+
+The CLI is a developer convenience for scaffolding, wrapping `zig build`/`zig
+build run` and checking the machine. Built apps never call it and never look
+for it.
 
 Expected doctor output on a ready machine (all-✓ is exit 0):
 
@@ -49,19 +53,25 @@ Expected doctor output on a ready machine (all-✓ is exit 0):
   ✓ libxkbcommon
   ✓ vulkan: N device(s), VK_KHR_wayland_surface present
   ✓ font found
-cipher doctor: OK — this machine can build and run cipher apps.
+phantom doctor: OK — this machine can build and run phantom apps.
 ```
 
 ## 2. Scaffold your first app
 
 ```sh
 cd /wherever/you/keep/projects
-CIPHER_HOME=/path/to/Cipher /path/to/Cipher/zig-out/bin/cipher new my-app
+/path/to/Phantom/zig-out/bin/phantom new my-app --path /path/to/Phantom
 ```
 
-(or put `Cipher` next to your projects folder and just run
-`cipher new my-app` — the tool finds a `../Cipher` sibling automatically,
-or use `--cipher PATH`)
+The dependency source is explicit — the tool never searches for a framework:
+
+```sh
+# development: a local checkout (relative or absolute path)
+phantom new my-app --path ../Phantom
+
+# release: a pinned archive; `zig fetch --save <url>` prints the hash
+phantom new my-app --url https://example.com/phantom-0.2.0.tar.gz --hash 0x…
+```
 
 Output:
 
@@ -70,12 +80,17 @@ created my-app/ — an app that already runs.
 
   cd my-app
   zig build run
+
+Phantom dependency: ../Phantom
 ```
 
-What you get: `build.zig` (a `cipher` path dependency), `build.zig.zon`
-(with a correct fingerprint and Zig ≥ 0.17.1), `src/main.zig` (a window with a
-panel, a label and a button — **Esc quits**), `README.md`, `.gitignore`,
-`AGENTS.md` (notes for coding agents working in the repo).
+What you get: `build.zig` (`b.dependency("phantom", …).module("phantom")`),
+`build.zig.zon` (with the chosen dependency and a correct fingerprint),
+`src/main.zig` (a window with a panel, a label and a button — **Esc quits**),
+`README.md`, `.gitignore`, `AGENTS.md` (notes for coding agents working in the
+repo). Nothing in the generated app reads an environment variable, calls the
+`phantom` CLI or looks up an installed framework: the framework is compiled
+into the app.
 
 ## 3. Run it
 
@@ -90,9 +105,9 @@ compositor via the swapchain (`render path = vulkan-wsi`).
 Headless/CI check:
 
 ```sh
-CIPHER_MAX_FRAMES=2 zig-out/bin/my-app
-# cipher: WAYLAND_PROTOCOL_OK frames=2   → exit 0
-CIPHER_DUMP_FRAME=/tmp/frame.ppm CIPHER_MAX_FRAMES=5 zig-out/bin/my-app
+PHANTOM_MAX_FRAMES=2 zig-out/bin/my-app
+# phantom: WAYLAND_PROTOCOL_OK frames=2   → exit 0
+PHANTOM_DUMP_FRAME=/tmp/frame.ppm PHANTOM_MAX_FRAMES=5 zig-out/bin/my-app
 ```
 
 ## 4. Edit it
@@ -101,14 +116,14 @@ CIPHER_DUMP_FRAME=/tmp/frame.ppm CIPHER_MAX_FRAMES=5 zig-out/bin/my-app
 
 ```zig
 pub const App = struct {
-    pub fn onEvent(self: *App, rt: *cipher.runtime.Runtime, ev: cipher.input.Event) void {
+    pub fn onEvent(self: *App, rt: *phantom.runtime.Runtime, ev: phantom.input.Event) void {
         // keys, wheel, mouse, resize, paste, close, focus
     }
-    pub fn onFrame(self: *App, rt: *cipher.runtime.Runtime) !void {
+    pub fn onFrame(self: *App, rt: *phantom.runtime.Runtime) !void {
         const u = rt.ui() orelse return;   // framework UI services (immediate-mode)
         try u.panel(.{ .fixed = 460 }, .{ .fixed = 170 }, 16, 12);
-        try u.label("hello", cipher.ui.COLOR_TEXT);
-        try u.label("…", cipher.ui.COLOR_TEXT_DIM);
+        try u.label("hello", phantom.ui.COLOR_TEXT);
+        try u.label("…", phantom.ui.COLOR_TEXT_DIM);
         if (try u.button("Click")) { /* ... */ }
         u.endPanel();
     }
@@ -121,7 +136,7 @@ runtime GC pause, no hidden framework thread — `onFrame` is your draw call.
 
 Layout primitives: `u.panel(size, padding)`, `.dir = .row/.column`, labels,
 buttons, sliders, checkboxes, tabs, text inputs, lists, progress bars…
-(`cipher.widgets`). Keyboard/mouse/wheel come through `onEvent`; drag-select
+(`phantom.widgets`). Keyboard/mouse/wheel come through `onEvent`; drag-select
 and scrollback are framework-provided.
 
 ## 5. Ship it
@@ -139,24 +154,44 @@ ls -lh zig-out/bin/my-app
 readelf -d zig-out/bin/my-app
 ```
 
+Recorded on this host for the framework's own `phantom-hello` (Debug):
+
+```
+$ ldd zig-out/bin/phantom-hello
+	linux-vdso.so.1 (0x00007f56f0c05000)
+	libc.so.6 => /usr/lib/libc.so.6 (0x00007f56f0800000)
+	/lib64/ld-linux-x86-64.so.2 => /usr/lib64/ld-linux-x86-64.so.2 (0x00007f56f0c07000)
+
+$ readelf -d zig-out/bin/phantom-hello | grep NEEDED
+ 0x0000000000000001 (NEEDED)  Shared library: [libc.so.6]
+ 0x0000000000000001 (NEEDED)  Shared library: [ld-linux-x86-64.so.2]
+```
+
+There is no Phantom library, path or symbol in that list — the framework is in
+the executable. `zig build check-standalone` enforces it: system `NEEDED`
+entries only, no framework dynamic symbol, no checkout path in the stripped
+bytes, and the hello app starts under `env -i` with no `PHANTOM_*` variable
+and no installed tree.
+
 On the tested Linux x86_64 configuration, the dynamic dependencies are the
 system C library and ELF loader; there is no separately installed Phantom,
 Zig, Qt or GTK runtime. The compositor, system libraries and applicable GPU
 driver remain platform requirements.
 
-Envs worth knowing: `CIPHER_MAX_FRAMES`, `CIPHER_DUMP_FRAME`,
-`CIPHER_FORCE_SOFTWARE=1`, `CIPHER_DISABLE_WSI=1`, `CIPHER_UI_HEIGHT`.
+Envs worth knowing: `PHANTOM_MAX_FRAMES`, `PHANTOM_DUMP_FRAME`,
+`PHANTOM_FORCE_SOFTWARE=1`, `PHANTOM_DISABLE_WSI=1`, `PHANTOM_FRAME_TIMING=1`,
+`PHANTOM_FORCE_SCALE=<n>`.
 
 ## 6. Learn the framework
 
 - `docs/ARCHITECTURE.md` — how the layers fit
-- `docs/LANDSCAPE.md` + `docs/INTERNALS.md` — where cipher stands vs Qt/GTK/
+- `docs/LANDSCAPE.md` + `docs/INTERNALS.md` — where phantom stands vs Qt/GTK/
   GPUI/MyGo/nanoui (with measured numbers)
 - `apps/hello.zig` (in this repo) — the full widget tour;
   `zig build run-hello`, Esc quits, frames build every widget kind
 - `examples/` — destined for a gallery (in progress, honest gap)
 
-## 7. What cipher is *not* today (honest list)
+## 7. What phantom is *not* today (honest list)
 
 - Not a widget-library completion of Qt/GTK — the kit is young (buttons,
   lists, tabs, text inputs…); motion/kit components/dialogs land via the
@@ -170,7 +205,7 @@ Envs worth knowing: `CIPHER_MAX_FRAMES`, `CIPHER_DUMP_FRAME`,
 
 ## 8. If something breaks
 
-1. `./zig-out/bin/cipher doctor` — machine-level prerequisites
+1. `./zig-out/bin/phantom doctor` — machine-level prerequisites
 2. Run with `WAYLAND_DEBUG=1` (protocol-level Wayland errors)
-3. `CIPHER_FORCE_SOFTWARE=1` — rules out GPU/driver trouble
-4. File an issue with `cipher doctor` output + the failing command
+3. `PHANTOM_FORCE_SOFTWARE=1` — rules out GPU/driver trouble
+4. File an issue with `phantom doctor` output + the failing command
