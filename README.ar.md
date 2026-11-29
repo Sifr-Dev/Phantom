@@ -265,7 +265,7 @@ if (try phantom.widgets.contextMenu(u, anchor_rect, items)) |index| { … }
 
 ### أداة سطر الأوامر `phantom`
 
-```
+```text
 phantom new <name> (--path CHECKOUT | --url URL --hash HASH)   توليد تطبيق
 phantom build [ARGS…]                                          zig build ARGS
 phantom run [ARGS…]                                            zig build run -- ARGS
@@ -278,7 +278,7 @@ phantom version                                                طباعة الإ
 
 مخرجات `phantom doctor` المتوقّعة على جهاز جاهز (كل العلامات ✓ يعني خروجًا بالرمز 0):
 
-```
+```text
   ✓ zig 0.17.1
   ✓ wayland session
   ✓ libwayland-client
@@ -290,7 +290,7 @@ phantom doctor: OK — this machine can build and run phantom apps.
 
 ## المعمارية والتنفيذ
 
-```
+```text
 src/phantom.zig              الوحدة العامة: runtime, ui, widgets, input, gpu…
 src/surface.zig              إثبات مدخل التطبيق: جلسة Wayland، حلقة الإطارات، واجهة تجريبية
 src/core/types.zig           المقابض (handles) والأخطاء والتشخيصات
@@ -324,7 +324,7 @@ docs/                        البدء، المعمارية، الداخل، ا
 
 Phantom اعتمادية **وقت بناء**، وليست أبدًا اعتمادية وقت تشغيل أو اعتمادية نظام:
 
-```
+```text
 app build.zig.zon ──► b.dependency("phantom") ──► .module("phantom")
                                                         │
                                             يُترجم داخل التطبيق
