@@ -2,6 +2,8 @@
 //!
 //! Scenes (nanoui-compatible, same-party comparisons):
 //!   text       300 labels whose numbers change every frame   (17x18 grid)
+//!   labels     300 labels in a 20x15 grid (the cross-toolkit scene: the GTK4
+//!              and Qt6 reference programs in tools/bench/ draw the same grid)
 //!   boxes      600 moving, color-cycling rects               (no radius/shadow yet)
 //!   dashboard  12 cards: title, big number, progress bar     (4x3)
 //!
@@ -19,7 +21,7 @@
 const std = @import("std");
 const phantom = @import("phantom");
 
-const Scene = enum { text, boxes, dashboard };
+const Scene = enum { text, labels, boxes, dashboard };
 
 const WinW: f32 = 1120;
 const WinH: f32 = 640;
@@ -30,6 +32,11 @@ pub const Bench = struct {
     warmup: u64 = 30,
     frames: u64 = 300,
     repeats: u64 = 3,
+    /// Post one queued event every `post_every` measured frames (0 disables).
+    /// Posts start after warmup, matching the GTK4/Qt6 reference programs. The
+    /// runtime measures queue→present latency for the harness when
+    /// PHANTOM_METRICS_JSON is set.
+    post_every: u64 = 0,
 
     pub fn onEvent(self: *Bench, rt: *phantom.runtime.Runtime, ev: phantom.input.Event) void {
         switch (ev) {
@@ -48,8 +55,12 @@ pub const Bench = struct {
         const f = self.frame;
         switch (self.scene) {
             .text => try sceneText(u, f, rt),
+            .labels => try sceneLabels(u, f, rt),
             .boxes => try sceneBoxes(u, f, rt),
             .dashboard => try sceneDashboard(u, f, rt),
+        }
+        if (self.post_every != 0 and f >= self.warmup and (f - self.warmup) % self.post_every == 0) {
+            try rt.postEvent(.{ .mouse_move = .{ .x = 1, .y = 1 } });
         }
         if (self.frame >= self.warmup + self.frames * self.repeats) rt.requestQuit();
     }
@@ -67,6 +78,29 @@ fn sceneText(u: *phantom.ui.Ui, f: u64, rt: *phantom.runtime.Runtime) !void {
             var buf: [32]u8 = undefined;
             const n = (f *% 2654435761 +% row *% 97 +% col *% 613) % 100000;
             const s = std.fmt.bufPrint(&buf, "{d}", .{n}) catch "?";
+            try u.label(s, phantom.ui.COLOR_TEXT);
+        }
+        u.endPanel();
+    }
+    u.endPanel();
+}
+
+/// The cross-toolkit scene: window 1120x640, a 20x15 grid of labels whose
+/// text changes every frame. tools/bench/gtk4 and tools/bench/qt6 build the
+/// same widget tree so the numbers are comparable.
+fn sceneLabels(u: *phantom.ui.Ui, f: u64, rt: *phantom.runtime.Runtime) !void {
+    _ = rt;
+    try u.panel(.{ .fixed = WinW }, .{ .fixed = WinH }, 4, 4);
+    u.current().dir = .column;
+    var row: usize = 0;
+    while (row < 15) : (row += 1) {
+        try u.panel(.{ .fixed = WinW - 8 }, .{ .fixed = 40 }, 2, 4);
+        u.current().dir = .row;
+        var col: usize = 0;
+        while (col < 20) : (col += 1) {
+            var buf: [32]u8 = undefined;
+            const n = (f *% 2654435761 +% row *% 97 +% col *% 613) % 1000000;
+            const s = std.fmt.bufPrint(&buf, "{d:0>6}", .{n}) catch "?";
             try u.label(s, phantom.ui.COLOR_TEXT);
         }
         u.endPanel();
@@ -157,6 +191,7 @@ fn hsv(h_in: u64, s: f32, v: f32) [3]u8 {
 
 fn parseScene(s: []const u8) ?Scene {
     if (std.mem.eql(u8, s, "text")) return .text;
+    if (std.mem.eql(u8, s, "labels")) return .labels;
     if (std.mem.eql(u8, s, "boxes")) return .boxes;
     if (std.mem.eql(u8, s, "dashboard")) return .dashboard;
     return null;
@@ -174,7 +209,7 @@ pub fn main(init: std.process.Init.Minimal) !void {
         const a = argv.items[i];
         if (std.mem.eql(u8, a, "--scene") and i + 1 < argv.items.len) {
             app.scene = parseScene(argv.items[i + 1]) orelse {
-                std.debug.print("phantom-bench: unknown scene {s} (text|boxes|dashboard)\n", .{argv.items[i + 1]});
+                std.debug.print("phantom-bench: unknown scene {s} (text|labels|boxes|dashboard)\n", .{argv.items[i + 1]});
                 std.process.exit(2);
             };
             i += 1;
@@ -183,6 +218,9 @@ pub fn main(init: std.process.Init.Minimal) !void {
             i += 1;
         } else if (std.mem.eql(u8, a, "--frames") and i + 1 < argv.items.len) {
             app.frames = std.fmt.parseInt(u64, argv.items[i + 1], 10) catch 300;
+            i += 1;
+        } else if (std.mem.eql(u8, a, "--post-every") and i + 1 < argv.items.len) {
+            app.post_every = std.fmt.parseInt(u64, argv.items[i + 1], 10) catch 0;
             i += 1;
         } else if (std.mem.eql(u8, a, "--repeats") and i + 1 < argv.items.len) {
             app.repeats = std.fmt.parseInt(u64, argv.items[i + 1], 10) catch 3;

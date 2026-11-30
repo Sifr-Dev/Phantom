@@ -5,7 +5,7 @@ A zero-dependency, Vulkan-native Linux application framework written from scratc
 <p>
   <a href="https://github.com/Sifr-Dev/Phantom/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Sifr-Dev/Phantom/actions/workflows/ci.yml/badge.svg"></a>
   <img alt="Zig 0.17.1" src="https://img.shields.io/badge/ZIG-0.17.1-ffb86b?logo=zig&logoColor=white">
-  <img alt="Tests: 160 passing" src="https://img.shields.io/badge/TESTS-160_PASSING-39c5cf">
+  <img alt="Tests: 173 passing" src="https://img.shields.io/badge/TESTS-173_PASSING-39c5cf">
   <img alt="License: MIT" src="https://img.shields.io/badge/LICENSE-MIT-2ea043">
   <img alt="Linux x86_64" src="https://img.shields.io/badge/LINUX-x86__64-58a6ff?logo=linux&logoColor=white">
 </p>
@@ -54,8 +54,14 @@ sink.
   Pulse backends loaded through `dlopen`; `src/audio/sink_test.zig` (8 tests)
   includes a WAV round-trip and clean skips when no audio server is running.
 - **Application framework and CLI** — `src/framework/runtime.zig`,
-  `src/framework/input.zig`, text field/IME model; `phantom new`, `phantom doctor`
-  and the scaffold are documented and exercised in `docs/GETTING_STARTED.md`.
+  `src/framework/input.zig`, text field/IME model, and client-side key repeat
+  driven by `wl_keyboard.repeat_info` (`src/framework/key_repeat.zig`, 10 unit
+  tests); `phantom new`, `phantom doctor` and the scaffold are documented and
+  exercised in `docs/GETTING_STARTED.md`.
+- **Opt-in measurement** — `PHANTOM_METRICS_JSON` records frame-interval, CPU,
+  RSS and queue→present percentiles in-process; `PHANTOM_TRACE_STARTUP=1` prints
+  startup phases; `tools/bench/` runs the same scene in Phantom, GTK4 and Qt6
+  under a private headless compositor.
 - **Deterministic snapshot gate** — `zig build snapshot` regenerates the
   software frame and compares it with `tests/golden/hello.sha256`.
 - **Zero link-time toolkit dependencies** — `ldd` on a built app shows only the
@@ -98,7 +104,7 @@ Two files, no installation, no environment variables:
     // development: a local checkout
     .phantom = .{ .path = "../Phantom" },
     // release: a pinned archive (zig fetch --save <url> prints the hash)
-    // .phantom = .{ .url = "https://…/phantom-0.2.0.tar.gz", .hash = 0x… },
+    // .phantom = .{ .url = "https://…/phantom-0.3.0-rc.1.tar.gz", .hash = 0x… },
 },
 ```
 
@@ -124,7 +130,7 @@ Run on this host (Ryzen 7 7435HS, RTX 4060 Laptop, Wayland, Zig 0.17.1):
 PHANTOM_SKIP_PERF_GATE=1 zig build test
 ```
 
-Observed: exit 0, **160 tests passed, 0 failed**, across 20 test executables
+Observed: exit 0, **173 tests passed, 0 failed**, across 20 test executables
 (the machine-dependent VT throughput gate is skipped by `PHANTOM_SKIP_PERF_GATE`,
 as in CI). Builds:
 
@@ -184,23 +190,35 @@ decisions with their evidence.
 
 ## Benchmarks
 
-The measured comparison with Qt6/GTK4 and with nanoui lives in `docs/BENCH.md`;
-the raw toolkit benches are in the Janus repository's `bench/BENCH.md`. Hardware:
-Ryzen 7 7435HS, RTX 4060 Laptop, Wayland (umbriel), Zig 0.17.1, Linux; 120-frame
-hello window, three 300-frame windows after a 30-frame warm-up, arithmetic
-means. Headline results from that record: startup 0.854–0.999 s (Qt 1.94–1.97 s,
-GTK 2.10 s), heavy-scene CPU 0.030–0.035 ms/frame (Qt 0.925–0.950 ms), and 3
-linked `.so` mappings versus 45 (Qt) and 113 (GTK).
+Measured comparisons live in `docs/BENCH.md`, with raw JSON under
+`docs/bench/`. Hardware: Ryzen 7 7435HS, RTX 4060 Laptop, Wayland (umbriel),
+Zig 0.17.1, Linux.
 
-Limitations of those numbers: one machine, one compositor, a minimal scene, and
-`render_ms` includes presentation/vsync rather than GPU timestamps. They are not
-a general performance claim and are not extrapolated to other workloads.
+The 2026-11-30 same-scene run (`tools/bench/run.sh`, headless weston, 30 warmup
++ 300 measured frames ×3, medians) puts four programs on one 20×15 label grid:
+
+| app | spawn→first frame | frame p50 / p95 | CPU ms/frame | peak RSS |
+|---|---:|---:|---:|---:|
+| Phantom (Vulkan WSI) | 181 ms | 16.67 / 17.28 ms | 9.97 | 296 MB |
+| Phantom (wl_shm CPU) | 30 ms | 16.69 / 17.37 ms | 12.58 | 6.8 MB |
+| GTK4 4.24.2 | 252 ms | 16.67 / 16.78 ms | 30.66 | 435 MB |
+| Qt6 6.12.1 | 35 ms | 15.92 / 17.12 ms | 5.00 | 61 MB |
+
+Frame pacing is a tie at vsync; Phantom starts faster than GTK4 and ~5× slower
+than Qt6; its CPU frame cost is ~2× Qt6 and ~3× cheaper than GTK4; its Vulkan
+RSS is the driver floor on this host (the same scene without Vulkan is 6.8 MB)
+but is still the worst row. No GPU-cost, parity or superiority claim is made:
+`render_ms` is vsync-wait dominated until timestamp queries land. Earlier
+nanoui comparisons remain in `docs/BENCH.md` with their own caveats.
 
 ## Limitations
 
 - **Accessibility:** no AT-SPI bridge; screen-reader support is not claimed.
 - **IME:** the text-input-v3 session and text field compile and pass unit tests,
   but a live IME round-trip against a real input method has not been verified.
+- **Key repeat:** implemented and unit-tested (rate/delay from the compositor,
+  Ctrl/Alt chords excluded), but not exercised against a live keyboard here;
+  headless compositors offer no key injection.
 - **Text:** no complex-script shaping (HarfBuzz-class); single-line and wrapped
   Latin editing only.
 - **Widgets:** roughly 15 controls, not thousands; no printing, animation
@@ -209,16 +227,32 @@ a general performance claim and are not extrapolated to other workloads.
   blocked by the test compositor and is not verified.
 - **Stability:** no stable ABI or API guarantee; the framework is pre-1.0.
 - **GPU memory:** the Vulkan path's resident memory is dominated by the NVIDIA
-  allocator floor (~270–325 MB in the measured hello window), not by this code.
+  allocator floor (~270–325 MB in the measured windows; 296 MB peak on the
+  300-label scene versus 6.8 MB for the identical wl_shm scene). It is the worst
+  row in the comparison and is not presented as a win; a lavapipe/Intel/AMD
+  baseline is still missing.
 
 ## Roadmap (NOT IMPLEMENTED)
 
-- AT-SPI accessibility bridge and screen-reader semantics.
-- Live IME round-trip verification and composition UI.
-- Complex-script text shaping.
-- Fractional-scale protocol support on a compositor that implements it.
+The living, evidence-based list is `docs/GAPS.md`; the headline items are:
+
+- AT-SPI accessibility bridge and screen-reader semantics (no bridge exists).
+- Bidi reordering and complex-script shaping (Arabic/Hebrew/Indic are not
+  rendered correctly today).
+- Live IME round-trip verification and preedit styling.
+- `wp_fractional_scale_v1`/`wp_viewporter` and per-output scaling
+  (only the first `wl_output` is bound).
+- GPU device-loss recovery and GPU timestamp queries.
+- Clipboard/drag-and-drop completeness (incoming text/file drop works; no
+  outgoing drag).
 - A broader widget set and a stable public API/ABI.
-- GPU timestamp queries so presentation cost can be reported separately from vsync.
+
+## Releases
+
+Each release is a source archive built from its tag with `tools/release.sh`
+(`git archive`, so `build.zig.zon` is at the archive root) plus a SHA-256
+published with the GitHub release. `zig fetch --save <archive-url>` records the
+package hash for consumers. No 0.x release promises API or ABI stability.
 
 ## License
 
