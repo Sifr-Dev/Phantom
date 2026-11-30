@@ -590,6 +590,7 @@ pub const Runtime = struct {
             // UI state is created now regardless of GPU path so the
             // software-shm fallback can render the UI on CPU.
             self.ui_state = ui_mod.Ui.init(std.heap.page_allocator, self.atlas.?);
+            self.ui_state.?.setWindowName(opts.title);
             self.trace("font + atlas");
             // Optional GPU path
             if (!force_sw) if (device.load()) |v| {
