@@ -24,6 +24,51 @@ pub const Rect = struct {
 
 pub const Kind = enum { none, panel, button, label };
 
+/// Accessibility role for the per-frame semantics ledger (`semantics.zig`).
+/// `none` means the node is decorative layout scaffolding and is omitted from
+/// the ledger. There is no AT-SPI bridge yet; this is the data model only.
+pub const Role = enum {
+    none,
+    window,
+    group,
+    label,
+    button,
+    text_field,
+    checkbox,
+    slider,
+    progress_indicator,
+    list,
+    tab_list,
+    tab,
+};
+
+pub const Action = struct {
+    /// The node can take keyboard focus.
+    pub const focus: u16 = 1 << 0;
+    /// The node can be activated/clicked.
+    pub const press: u16 = 1 << 1;
+    /// The node accepts a replacement value.
+    pub const set_value: u16 = 1 << 2;
+    /// The node supports incremental increase.
+    pub const increment: u16 = 1 << 3;
+    /// The node supports incremental decrease.
+    pub const decrement: u16 = 1 << 4;
+};
+
+/// Semantics attached to a layout node. Widgets fill this in; the ledger
+/// copies the strings because the per-frame arena is reset on the next
+/// `Ui.begin()`.
+pub const Semantics = struct {
+    role: Role = .none,
+    name: []const u8 = "",
+    description: []const u8 = "",
+    value: []const u8 = "",
+    disabled: bool = false,
+    checked: bool = false,
+    expanded: bool = false,
+    actions: u16 = 0,
+};
+
 pub const Node = struct {
     dir: Dir = .column,
     gap: f32 = 0,
@@ -38,6 +83,7 @@ pub const Node = struct {
     text: []const u8 = "",
     color: u32 = 0,
     id: u32 = 0,
+    sem: Semantics = .{}, // accessibility semantics; role .none is omitted
 
     pub fn addChild(self: *Node, allocator: std.mem.Allocator, child: *Node) !void {
         try self.children.append(allocator, child);
