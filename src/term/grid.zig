@@ -1,9 +1,9 @@
 //! Terminal cell grid with scrollback, wrap, scroll regions, and alt screen.
-//! Pure data structure — rendering lives in the app; parsing lives in vt.zig.
+//! Pure data structure: rendering lives in the app; parsing lives in vt.zig.
 //!
 //! Lines live in a fixed-capacity ring buffer: appending a line at the bottom
 //! is O(cols) (memset of a reused cell array) with no per-line allocation and
-//! no memmove of the tail — that is what makes scrollback-heavy output fast.
+//! no memmove of the tail, which is what makes scrollback-heavy output fast.
 const std = @import("std");
 
 /// Color encoding in Cell.fg/bg:
@@ -438,7 +438,7 @@ pub const Grid = struct {
     pub const KBD_REPORT_ALL_KEYS: u8 = 8;
     pub const KBD_REPORT_TEXT: u8 = 16;
 
-    /// kitty "CSI = flags ; mode u" — mode 1 (or 0/default) replace flags,
+    /// kitty "CSI = flags ; mode u": mode 1 (or 0/default) replaces flags,
     /// 2 set bits, 3 reset bits.
     pub fn setKbdFlags(self: *Grid, flags: i32, mode: i32) void {
         const f: u8 = @intCast(@as(u32, @bitCast(@as(i32, flags))) & 0xFF);
@@ -449,7 +449,7 @@ pub const Grid = struct {
         }
     }
 
-    /// kitty "CSI > flags u" — push current flags onto this screen's stack,
+    /// kitty "CSI > flags u": push current flags onto this screen's stack,
     /// evicting the oldest when full.
     pub fn pushKbdFlags(self: *Grid, flags: i32) void {
         const f: u8 = @intCast(@as(u32, @bitCast(@as(i32, flags))) & 0xFF);
@@ -463,7 +463,7 @@ pub const Grid = struct {
         self.kbd_flags = f;
     }
 
-    /// kitty "CSI < n u" — pop n entries; emptying the stack resets flags.
+    /// kitty "CSI < n u": pop n entries; emptying the stack resets flags.
     pub fn popKbdFlags(self: *Grid, n: i32) void {
         var i: i32 = 0;
         while (i < n and self.kbd_stack_len > 0) : (i += 1) {
@@ -473,7 +473,7 @@ pub const Grid = struct {
         if (self.kbd_stack_len == 0) self.kbd_flags = 0;
     }
 
-    /// DEC private mode 2026 — hold frame rendering while set (safety release
+    /// DEC private mode 2026: hold frame rendering while set (safety release
     /// is the renderer's job after a timeout).
     pub fn setSyncOutput(self: *Grid, on: bool) void {
         self.sync_output = on;

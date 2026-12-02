@@ -14,7 +14,7 @@
 //!
 //! `PHANTOM_A11Y_DUMP=<path>` (or `=1` for `a11y.json`) writes the current
 //! snapshot after each frame. Nothing here talks to D-Bus: accessibility is
-//! still absent and is not claimed; see `docs/GAPS.md` §2.1.
+//! still absent and is not claimed; see the accessibility limits in `README.md`.
 const std = @import("std");
 const layout = @import("layout.zig");
 

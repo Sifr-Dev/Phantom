@@ -1,8 +1,8 @@
-//! audio-sink example — the smallest program that makes sound with Phantom.
+//! audio-sink example: the smallest program that makes sound with Phantom.
 //!
 //! It opens a 440 Hz sine through the best available backend (Pulse/PipeWire
 //! or ALSA), writes a short tone, drains, and closes. If no audio server is
-//! present it prints a clear message and exits 0 — it never drops audio
+//! present it prints a clear message and exits 0; it never drops audio
 //! silently and never aborts.
 //!
 //! This example is opt-in: build it with `zig build run-audio-sink`. The
@@ -21,7 +21,7 @@ pub fn main(init: std.process.Init.Minimal) !void {
     defer s.close();
 
     // One second of a 440 Hz sine, interleaved s16le stereo, generated on the
-    // stack in fixed-size blocks — no per-write allocation.
+    // stack in fixed-size blocks, with no per-write allocation.
     const frames_per_block = 512;
     const frame_bytes = config.bytesPerFrame();
     var block: [frames_per_block * 4]u8 = undefined;

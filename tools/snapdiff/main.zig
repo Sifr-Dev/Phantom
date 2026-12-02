@@ -1,7 +1,7 @@
-//! snapdiff — snapshot contract gate for rendered frames.
+//! snapdiff: snapshot contract gate for rendered frames.
 //!
-//! The software-shm path is byte-deterministic on this machine (verified
-//! 2026-11-19: identical md5/sha256 across runs of `phantom-hello` with
+//! The software-shm path is byte-deterministic on this machine: identical
+//! md5/sha256 across runs of `phantom-hello` with
 //! PHANTOM_FORCE_SOFTWARE=1). This tool hashes a dumped frame and compares
 //! it against a checked-in golden hash, so a rendering regression fails
 //! loudly instead of shipping silently.
@@ -16,7 +16,7 @@
 const std = @import("std");
 
 const usage =
-    \\snapdiff — snapshot contract gate for rendered frames
+    \\snapdiff: snapshot contract gate for rendered frames
     \\
     \\  snapdiff check <frame.ppm> <golden-file>   exit 0 ok, 1 mismatch
     \\  snapdiff write <frame.ppm> <golden-file>   record current hash as golden
@@ -59,7 +59,7 @@ fn readGoldenHash(path: []const u8) ![64]u8 {
         n += r;
     }
     const text = buf[0..n];
-    // The file is "<hash>  <anything>" — first whitespace-delimited token is the hash.
+    // The file is "<hash>  <anything>"; the first whitespace-delimited token is the hash.
     var it = std.mem.tokenizeAny(u8, text, " \n\t\r");
     const tok = it.next() orelse return error.EmptyGolden;
     if (tok.len != 64) return error.BadGolden;

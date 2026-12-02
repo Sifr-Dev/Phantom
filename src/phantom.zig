@@ -1,4 +1,4 @@
-//! Phantom — zero-dependency native Linux GPU UI framework for Zig.
+//! Phantom: zero-dependency native Linux GPU UI framework for Zig.
 //!
 //! Import this module from an app (`mod.addImport("phantom", phantom_mod)`):
 //!

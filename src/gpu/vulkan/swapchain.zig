@@ -1,4 +1,4 @@
-//! Vulkan swapchain — direct Vulkan->Wayland presentation
+//! Vulkan swapchain: direct Vulkan->Wayland presentation
 //! (VK_KHR_wayland_surface + VK_KHR_swapchain).
 //!
 //! Attaches to an existing Wayland wl_surface (by proxy pointer) and owns the
@@ -95,7 +95,7 @@ pub const Swapchain = struct {
     /// Create the surface+swapchain. Returns error on ANY failure; the caller
     /// then falls back to the wl_shm readback path.
     pub fn init(vk: *Vulkan, dev: *const Device, display: ?*anyopaque, surface: ?*anyopaque, width: u32, height: u32, alloc: std.mem.Allocator) !Swapchain {
-        // Surface first — fails hard if the platform surface can't be made.
+        // Surface first: fails hard if the platform surface can't be made.
         const surf_info = d.VkWaylandSurfaceCreateInfoKHR{
             .sType = d.VK_STRUCTURE_TYPE_WAYLAND_SURFACE_CREATE_INFO_KHR,
             .pNext = null,

@@ -83,7 +83,7 @@ pub const FramePipeline = struct {
         const family = dev.queue_family_index;
         const size: u64 = @as(u64, width) * height * 4;
 
-        // 1. Color-attachment image (R8G8B8A8, optimal tiling — supported for
+        // 1. Color-attachment image (R8G8B8A8, optimal tiling: supported for
         //    COLOR_ATTACHMENT on this driver, unlike STORAGE).
         const image_info = d.VkImageCreateInfo{
             .sType = d.VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
