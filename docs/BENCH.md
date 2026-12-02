@@ -216,9 +216,8 @@ inside one session, and rerun with a quiet machine for a publishable number.
 ### Reproduce
 
 ```sh
-# once, serialised with the host build lock:
-/home/sifr/Workspaces/negative-build/bin/with-build-lock \
-    zig build -Doptimize=ReleaseFast
+# build the release binary:
+zig build -Doptimize=ReleaseFast
 # then (builds the GTK4/Qt6 references with cc/g++ on first use):
 tools/bench/run.sh --runs 3 --json bench-out/latest.json
 ```
