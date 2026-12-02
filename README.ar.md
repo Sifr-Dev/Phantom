@@ -14,10 +14,10 @@
   <img alt="Linux x86_64" src="https://img.shields.io/badge/LINUX-x86__64-58a6ff?logo=linux&logoColor=white">
 </p>
 
+<p align="center"><img src="assets/brand/product.svg" alt="Phantom" width="64" height="64"></p>
+
 <p dir="rtl" align="right">
-  <a href="README.md"><img alt="Sifr" src="assets/mark.svg" width="34" height="34"></a>
-  <br>
-  <sub><strong>Sifr</strong> · علامة المحفظة · <a href="README.md">English</a> · <strong>العربية</strong></sub>
+  <sub><a href="README.md">English</a> · <strong>العربية</strong></sub>
 </p>
 
 > المستودع: `https://github.com/Sifr-Dev/Phantom`. اسم الحزمة `.phantom`، والوحدات
@@ -315,6 +315,8 @@ GTK4 وأبطأ من Qt6. وكلفة الإطار على CPU نحو ضعف Qt6 �
 - [سجلات القرار](docs/ar/decision-records/)
 
 النسخة الإنجليزية هي المرجع عند أي اختلاف: [`README.md`](README.md).
+
+<p align="center"><picture><source media="(prefers-color-scheme: light)" srcset="assets/brand/lockup-horizontal-light.svg"><img src="assets/brand/lockup-horizontal-dark.svg" alt="Sifr" width="240"></picture><br><sub><a href="https://sifr.is-a.dev/p/phantom/">Phantom</a> · part of <a href="https://sifr.is-a.dev">Sifr</a></sub></p>
 
 ## الترخيص
 
