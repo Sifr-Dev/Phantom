@@ -14,7 +14,7 @@
   <img alt="Linux x86_64" src="https://img.shields.io/badge/LINUX-x86__64-58a6ff?logo=linux&logoColor=white">
 </p>
 
-<p>
+<p dir="rtl" align="right">
   <a href="README.md"><img alt="Sifr" src="assets/mark.svg" width="34" height="34"></a>
   <br>
   <sub><strong>Sifr</strong> · علامة المحفظة · <a href="README.md">English</a> · <strong>العربية</strong></sub>
