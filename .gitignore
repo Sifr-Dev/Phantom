@@ -1,5 +1,6 @@
 .zig-cache/
 .zig-cache-*/
+bench-out/
 zig-out/
 *.o
 *.a
@@ -7,3 +8,4 @@ zig-out/
 check_*
 core
 core.*
+dist/

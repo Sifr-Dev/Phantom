@@ -17,5 +17,5 @@
   ],
   "cli": "phantom",
   "dependency_model": "build-time package (build.zig.zon), never a runtime or system dependency",
-  "test_count": 160
+  "test_count": 173
 }
