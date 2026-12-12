@@ -278,8 +278,9 @@ claim is made. Definitions, raw JSON and caveats are in `docs/BENCH.md` and
   absent; only the first `wl_output` is bound.
 - **GPU lifecycle.** A lost device is not recovered, and GPU timestamp queries
   are not implemented. The first enumerated physical device is used, with no
-  GPU preference. `vkDestroyDevice` and `vkDestroyInstance` crash in the NVIDIA
-  teardown path, so tests let process exit clean up.
+  GPU preference. Explicit `vkDestroyDevice`/`vkDestroyInstance` teardown is
+  covered by a regression test and passes on the NVIDIA 620.73.04 driver;
+  production paths destroy device-child objects before the device and instance.
 - **Idle redraw.** Every presented frame rebuilds and redraws the whole quad
   list. There is no damage tracking, so an idle window keeps presenting.
 - **Clipboard and drag and drop.** Paste, selection ownership and URI-list drop
