@@ -5,6 +5,7 @@ const std = @import("std");
 const font = @import("font.zig");
 const raster = @import("raster.zig");
 const grapheme = @import("grapheme.zig");
+const shape = @import("shape.zig");
 
 pub const GlyphInfo = struct {
     atlas_x: u32,
@@ -101,7 +102,6 @@ pub const TextAtlas = struct {
 
     /// Get (rasterizing and packing on miss) the atlas entry for a codepoint.
     pub fn glyph(self: *TextAtlas, cp: u32) !GlyphInfo {
-        if (self.cache.get(cp)) |g| return g;
         var active_font = &self.font;
         var active_scale = self.scale;
         var gid = try self.font.glyphIndex(cp);
@@ -116,7 +116,18 @@ pub const TextAtlas = struct {
                 }
             }
         }
-        const advance_units = try active_font.advanceWidth(gid);
+        return self.rasterGlyph(active_font, gid, active_scale, cp);
+    }
+
+    /// Get an atlas entry for a glyph id chosen by HarfBuzz. The high cache
+    /// bit keeps these ids separate from Unicode codepoint keys.
+    pub fn glyphId(self: *TextAtlas, gid: u32) !GlyphInfo {
+        return self.rasterGlyph(&self.font, gid, self.scale, gid | 0x8000_0000);
+    }
+
+    fn rasterGlyph(self: *TextAtlas, active_font: *const font.Font, gid: u32, active_scale: f32, key: u32) !GlyphInfo {
+        if (self.cache.get(key)) |g| return g;
+        const advance_units = try active_font.advanceWidth(@intCast(gid));
         const advance_px = @as(f32, @floatFromInt(advance_units)) * active_scale;
         var info = GlyphInfo{
             .atlas_x = 0,
@@ -127,14 +138,13 @@ pub const TextAtlas = struct {
             .top = 0,
             .advance = advance_px,
         };
-        var outline = try active_font.outline(gid, self.allocator);
+        var outline = try active_font.outline(@intCast(gid), self.allocator);
         defer outline.deinit(self.allocator);
         if (outline.contours.len > 0 and outline.x_max > outline.x_min and outline.y_max > outline.y_min) {
             const gw = @ceil(@as(f32, @floatFromInt(outline.x_max - outline.x_min)) * active_scale) + 2;
             const gh = @ceil(@as(f32, @floatFromInt(outline.y_max - outline.y_min)) * active_scale) + 2;
             const w: u32 = @intFromFloat(gw);
             const h: u32 = @intFromFloat(gh);
-            // rasterize tight: font (x_min, y_max) -> pixel (1, 1)
             const segs = try raster.flatten(
                 outline.contours,
                 active_scale,
@@ -146,7 +156,6 @@ pub const TextAtlas = struct {
             const cov = try self.allocator.alloc(u8, @as(usize, w) * h);
             defer self.allocator.free(cov);
             raster.rasterize(segs, w, h, cov);
-            // shelf-pack with 1px padding
             if (self.shelf_x + w + 1 > self.atlas_w) {
                 self.shelf_x = 1;
                 self.shelf_y += self.shelf_h + 1;
@@ -170,7 +179,7 @@ pub const TextAtlas = struct {
             info.bearing_x = 0;
             info.top = 0;
         }
-        try self.cache.put(cp, info);
+        try self.cache.put(key, info);
         self.dirty = true;
         return info;
     }
@@ -203,6 +212,20 @@ pub const TextAtlas = struct {
 
     /// Width of a string in px at this atlas size (sum of advances).
     pub fn measure(self: *TextAtlas, text: []const u8) !f32 {
+        if (shape.available()) {
+            if (shape.shape(self.allocator, self.font_data, self.font.units_per_em, text) catch null) |glyphs| {
+                defer self.allocator.free(glyphs);
+                var all_ok = true;
+                for (glyphs) |g| {
+                    if (g.id == 0) { all_ok = false; break; }
+                }
+                if (all_ok) {
+                    var w: f32 = 0;
+                    for (glyphs) |g| w += @as(f32, @floatFromInt(g.x_advance)) * self.scale;
+                    return w;
+                }
+            }
+        }
         var w: f32 = 0;
         var i: usize = 0;
         while (i < text.len) {
@@ -247,9 +270,63 @@ pub const TextAtlas = struct {
         return i;
     }
 
+    fn blendGlyph(self: *TextAtlas, fb: []u32, fb_w: u32, fb_h: u32, gx: i32, gy: i32, g: GlyphInfo, color: u32) void {
+        if (g.w == 0 or g.h == 0) return;
+        const ca = @as(f32, @floatFromInt((color >> 24) & 0xFF)) / 255.0;
+        const cr = @as(f32, @floatFromInt((color >> 16) & 0xFF)) / 255.0;
+        const cg = @as(f32, @floatFromInt((color >> 8) & 0xFF)) / 255.0;
+        const cb = @as(f32, @floatFromInt(color & 0xFF)) / 255.0;
+        for (0..g.h) |row| {
+            const py = gy + @as(i32, @intCast(row));
+            if (py < 0 or py >= @as(i32, @intCast(fb_h))) continue;
+            for (0..g.w) |col| {
+                const cov = self.atlas[@as(usize, g.atlas_y + @as(u32, @intCast(row))) * self.atlas_w + g.atlas_x + @as(u32, @intCast(col))];
+                if (cov == 0) continue;
+                const px = gx + @as(i32, @intCast(col));
+                if (px < 0 or px >= @as(i32, @intCast(fb_w))) continue;
+                const sa = @as(f32, @floatFromInt(cov)) / 255.0 * ca;
+                const idx = @as(usize, @intCast(py)) * fb_w + @as(usize, @intCast(px));
+                const dst = fb[idx];
+                const da = @as(f32, @floatFromInt((dst >> 24) & 0xFF)) / 255.0;
+                const dr = @as(f32, @floatFromInt((dst >> 16) & 0xFF)) / 255.0;
+                const dg = @as(f32, @floatFromInt((dst >> 8) & 0xFF)) / 255.0;
+                const db = @as(f32, @floatFromInt(dst & 0xFF)) / 255.0;
+                const oa = sa + da * (1 - sa);
+                const or_ = if (oa > 0) (cr * sa + dr * da * (1 - sa)) / oa else 0;
+                const og = if (oa > 0) (cg * sa + dg * da * (1 - sa)) / oa else 0;
+                const ob = if (oa > 0) (cb * sa + db * da * (1 - sa)) / oa else 0;
+                fb[idx] = (@as(u32, @intFromFloat(@round(oa * 255))) << 24) |
+                    (@as(u32, @intFromFloat(@round(or_ * 255))) << 16) |
+                    (@as(u32, @intFromFloat(@round(og * 255))) << 8) |
+                    @as(u32, @intFromFloat(@round(ob * 255)));
+            }
+        }
+    }
+
     /// Draw text with source-over blending into an ARGB8888 u32 framebuffer.
     /// (x, baseline) in pixels, y-down. color is 0xAARRGGBB.
     pub fn drawText(self: *TextAtlas, fb: []u32, fb_w: u32, fb_h: u32, x: f32, baseline: f32, text: []const u8, color: u32) !void {
+        if (shape.available()) {
+            if (shape.shape(self.allocator, self.font_data, self.font.units_per_em, text) catch null) |glyphs| {
+                defer self.allocator.free(glyphs);
+                var all_ok = true;
+                for (glyphs) |sg| {
+                    if (sg.id == 0) { all_ok = false; break; }
+                }
+                if (all_ok) {
+                    var pen = x;
+                    for (glyphs) |sg| {
+                        if (self.glyphId(sg.id)) |g| {
+                            const gx = @as(i32, @intFromFloat(@round(pen + @as(f32, @floatFromInt(sg.x_offset)) * self.scale + g.bearing_x)));
+                            const gy = @as(i32, @intFromFloat(@round(baseline - @as(f32, @floatFromInt(sg.y_offset)) * self.scale - g.top)));
+                            self.blendGlyph(fb, fb_w, fb_h, gx, gy, g, color);
+                        } else |_| {}
+                        pen += @as(f32, @floatFromInt(sg.x_advance)) * self.scale;
+                    }
+                    return;
+                }
+            }
+        }
         var pen = x;
         var i: usize = 0;
         while (i < text.len) {
@@ -258,39 +335,9 @@ pub const TextAtlas = struct {
                 continue;
             };
             const g = self.glyphSafe(d.cp);
-            if (g.w > 0 and g.h > 0) {
-                const gx = @as(i32, @intFromFloat(@round(pen + g.bearing_x)));
-                const gy = @as(i32, @intFromFloat(@round(baseline - g.top)));
-                const ca = @as(f32, @floatFromInt((color >> 24) & 0xFF)) / 255.0;
-                const cr = @as(f32, @floatFromInt((color >> 16) & 0xFF)) / 255.0;
-                const cg = @as(f32, @floatFromInt((color >> 8) & 0xFF)) / 255.0;
-                const cb = @as(f32, @floatFromInt(color & 0xFF)) / 255.0;
-                for (0..g.h) |row| {
-                    const py = gy + @as(i32, @intCast(row));
-                    if (py < 0 or py >= @as(i32, @intCast(fb_h))) continue;
-                    for (0..g.w) |col| {
-                        const cov = self.atlas[@as(usize, g.atlas_y + @as(u32, @intCast(row))) * self.atlas_w + g.atlas_x + @as(u32, @intCast(col))];
-                        if (cov == 0) continue;
-                        const px = gx + @as(i32, @intCast(col));
-                        if (px < 0 or px >= @as(i32, @intCast(fb_w))) continue;
-                        const sa = @as(f32, @floatFromInt(cov)) / 255.0 * ca;
-                        const idx = @as(usize, @intCast(py)) * fb_w + @as(usize, @intCast(px));
-                        const dst = fb[idx];
-                        const da = @as(f32, @floatFromInt((dst >> 24) & 0xFF)) / 255.0;
-                        const dr = @as(f32, @floatFromInt((dst >> 16) & 0xFF)) / 255.0;
-                        const dg = @as(f32, @floatFromInt((dst >> 8) & 0xFF)) / 255.0;
-                        const db = @as(f32, @floatFromInt(dst & 0xFF)) / 255.0;
-                        const oa = sa + da * (1 - sa);
-                        const or_ = if (oa > 0) (cr * sa + dr * da * (1 - sa)) / oa else 0;
-                        const og = if (oa > 0) (cg * sa + dg * da * (1 - sa)) / oa else 0;
-                        const ob = if (oa > 0) (cb * sa + db * da * (1 - sa)) / oa else 0;
-                        fb[idx] = (@as(u32, @intFromFloat(@round(oa * 255))) << 24) |
-                            (@as(u32, @intFromFloat(@round(or_ * 255))) << 16) |
-                            (@as(u32, @intFromFloat(@round(og * 255))) << 8) |
-                            @as(u32, @intFromFloat(@round(ob * 255)));
-                    }
-                }
-            }
+            const gx = @as(i32, @intFromFloat(@round(pen + g.bearing_x)));
+            const gy = @as(i32, @intFromFloat(@round(baseline - g.top)));
+            self.blendGlyph(fb, fb_w, fb_h, gx, gy, g, color);
             pen += g.advance;
             i += d.len;
         }

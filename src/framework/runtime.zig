@@ -11,6 +11,7 @@ const device = @import("../gpu/vulkan/device.zig");
 const swapchain_mod = @import("../gpu/vulkan/swapchain.zig");
 const text_gpu = @import("../gpu/vulkan/text.zig");
 const atlas_mod = @import("../ui/text/atlas.zig");
+const text_shape = @import("../ui/text/shape.zig");
 const ui_mod = @import("../ui/ui.zig");
 const layout_mod = @import("../ui/layout.zig");
 const input = @import("input.zig");
@@ -127,6 +128,44 @@ pub fn buildQuads(atlas: *atlas_mod.TextAtlas, cmds: []const ui_mod.DrawCmd, out
             .text => |t| {
                 var pen = t.x;
                 const col = rgba01(t.color);
+                // HarfBuzz supplies bidi order, Arabic joining and GSUB
+                // shaping when available. It is dlopen'd, so there is no
+                // build-time or runtime library requirement otherwise.
+                if (text_shape.available()) {
+                    if (text_shape.shape(std.heap.page_allocator, atlas.font_data, atlas.font.units_per_em, t.str) catch null) |glyphs| {
+                        defer std.heap.page_allocator.free(glyphs);
+                        var all_ok = true;
+                        for (glyphs) |sg| {
+                            if (sg.id == 0) { all_ok = false; break; }
+                        }
+                        if (all_ok) {
+                        for (glyphs) |sg| {
+                            const g = atlas.glyphId(sg.id) catch continue;
+                            if (g.w > 0 and g.h > 0) {
+                                if (n >= out.len) return error.TooManyQuads;
+                                const aw = @as(f32, @floatFromInt(atlas.atlas_w));
+                                const ah = @as(f32, @floatFromInt(atlas.atlas_h));
+                                const ox = @as(f32, @floatFromInt(sg.x_offset)) * atlas.scale;
+                                const oy = @as(f32, @floatFromInt(sg.y_offset)) * atlas.scale;
+                                out[n] = .{
+                                    .x = pen + ox + g.bearing_x,
+                                    .y = t.baseline - oy - g.top,
+                                    .w = @floatFromInt(g.w),
+                                    .h = @floatFromInt(g.h),
+                                    .u0 = @as(f32, @floatFromInt(g.atlas_x)) / aw,
+                                    .v0 = @as(f32, @floatFromInt(g.atlas_y)) / ah,
+                                    .u1 = @as(f32, @floatFromInt(g.atlas_x + g.w)) / aw,
+                                    .v1 = @as(f32, @floatFromInt(g.atlas_y + g.h)) / ah,
+                                    .color = col,
+                                };
+                                n += 1;
+                            }
+                            pen += @as(f32, @floatFromInt(sg.x_advance)) * atlas.scale;
+                        }
+                        continue;
+                        }
+                    }
+                }
                 var i: usize = 0;
                 while (i < t.str.len) {
                     const d = atlas_mod.TextAtlas.decodeUtf8(t.str[i..]) orelse {
