@@ -791,6 +791,15 @@ pub const Runtime = struct {
         self.metrics.write();
         self.metrics.deinit();
         std.heap.page_allocator.free(self.quads_buf);
+        // Vulkan teardown comes after swapchain/text children are destroyed
+        // and before the Wayland connection is closed. The NVIDIA driver
+        // requires live queues to have retired before the device is destroyed.
+        if (self.vk_loaded) {
+            _ = self.vk.vkDeviceWaitIdle(self.dev.device);
+            self.vk.vkDestroyDevice(self.dev.device, null);
+            self.vk.vkDestroyInstance(self.dev.instance, null);
+            self.vk_loaded = false;
+        }
         self.conn.destroy();
     }
 
