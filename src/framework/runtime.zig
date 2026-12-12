@@ -80,6 +80,38 @@ pub fn rgba01(c: u32) [4]f32 {
     };
 }
 
+/// Stable hash of a quad list for idle-present skipping. FNV-1a over each
+/// field's bit pattern (not raw struct bytes, which may carry padding).
+fn hashQuads(quads: []const text_gpu.Quad) u64 {
+    var h: u64 = 0xcbf29ce484222325;
+    const mix = struct {
+        fn mix(h_in: u64, v: u64) u64 {
+            return (h_in ^ v) *% 0x100000001b3;
+        }
+    }.mix;
+    h = mix(h, quads.len);
+    const mixf = struct {
+        fn mixf(h_in: u64, v: f32) u64 {
+            const bits: u32 = @bitCast(v);
+            return (h_in ^ @as(u64, bits)) *% 0x100000001b3;
+        }
+    }.mixf;
+    for (quads) |q| {
+        h = mixf(h, q.x);
+        h = mixf(h, q.y);
+        h = mixf(h, q.w);
+        h = mixf(h, q.h);
+        h = mixf(h, q.u0);
+        h = mixf(h, q.v0);
+        h = mixf(h, q.u1);
+        h = mixf(h, q.v1);
+        for (q.color) |c| h = mixf(h, c);
+        for (q.aux1) |c| h = mixf(h, c);
+        for (q.aux2) |c| h = mixf(h, c);
+    }
+    return h;
+}
+
 /// Convert UI draw commands into GPU quads (rects sample the reserved white
 /// texel (0,0); text expands to per-glyph quads from the atlas).
 pub fn buildQuads(atlas: *atlas_mod.TextAtlas, cmds: []const ui_mod.DrawCmd, out_in: []text_gpu.Quad, offset: usize) !usize {
@@ -453,6 +485,8 @@ pub const Runtime = struct {
     quit: bool = false,
     frame_due: bool = false,
     frame_cb: ?u32 = null,
+    last_quad_hash: u64 = 0,
+    quad_hash_valid: bool = false,
     pending_events: std.ArrayList(input.Event),
     events_arena: std.heap.ArenaAllocator,
     app_ref: ?*const App = null,
@@ -1392,7 +1426,8 @@ pub const Runtime = struct {
         }
     }
 
-    fn present(self: *Runtime, app: *const App) !void {
+    fn present(self: *Runtime, app: *const App) !bool {
+        var skip_present = false;
         try self.stepKeyRepeat(app);
         if (self.ui_state != null) {
             var u = &self.ui_state.?;
@@ -1412,8 +1447,10 @@ pub const Runtime = struct {
             };
             if (self.ui_state != null) {
                 // Re-upload the atlas if a glyph was rasterized since the last upload
+                var atlas_dirty = false;
                 if (self.atlas) |a| {
                     if (a.dirty) {
+                        atlas_dirty = true;
                         if (self.gt) |*g| {
                             g.uploadAtlas(&self.vk, &self.dev, a.atlas) catch {};
                         }
@@ -1450,6 +1487,15 @@ pub const Runtime = struct {
                     };
                     if (timing) m3 = fnnowNs();
                     if (std.c.getenv("PHANTOM_DEBUG_QUADS") != null) std.debug.print("phantom: quads n={d} extra={d} cmds={d} gt={}\n", .{ n, eq_len, u.drawCmds().len, self.gt != null });
+                    const qhash = blk: {
+                        var hh = hashQuads(self.quads_buf[0..n]);
+                        hh ^= (@as(u64, self.width) << 32) | @as(u64, self.height);
+                        break :blk hh;
+                    };
+                    skip_present = self.quad_hash_valid and qhash == self.last_quad_hash and !atlas_dirty;
+                    if (skip_present) {
+                        if (std.c.getenv("PHANTOM_DEBUG_QUADS") != null) std.debug.print("phantom: present skipped (identical quads)\n", .{});
+                    } else {
                     if (self.gt != null and self.swapchain != null) {
                         self.gt.?.renderPresent(&self.vk, &self.dev, self.quads_buf[0..n], self.swapchain.?) catch |e| blk: {
                             if (std.c.getenv("PHANTOM_DEBUG_QUADS") != null) std.debug.print("phantom: renderPresent error: {s}\n", .{@errorName(e)});
@@ -1469,7 +1515,10 @@ pub const Runtime = struct {
                         for (px[0 .. self.width * self.height]) |*p| p.* = 0xFF04060B;
                         for (self.quads_buf[0..n]) |q| rasterQuad(px, self.width, self.height, q, self.atlas.?.atlas, self.atlas.?.atlas_w, self.atlas.?.atlas_h);
                     }
-                    if (timing) {
+                    self.last_quad_hash = qhash;
+                    self.quad_hash_valid = true;
+                    }
+                    if (timing and !skip_present) {
                         const m4 = fnnowNs();
                         if (self.timing_count < TIMING_WARM) {
                             self.timing_count += 1;
@@ -1503,7 +1552,11 @@ pub const Runtime = struct {
             // (gt==null means no GPU text pipeline: present via CPU raster
             // instead of showing a permanently stale window)
             wayland.surfaceAttach(self.conn, self.surface, self.buffer, 0, 0);
-            wayland.surfaceDamage(self.conn, self.surface, 0, 0, @intCast(self.logical_w), @intCast(self.logical_h));
+            if (skip_present) {
+                wayland.surfaceDamage(self.conn, self.surface, 0, 0, 0, 0);
+            } else {
+                wayland.surfaceDamage(self.conn, self.surface, 0, 0, @intCast(self.logical_w), @intCast(self.logical_h));
+            }
             wayland.surfaceCommit(self.conn, self.surface);
 
             // request next vsync frame callback
@@ -1511,9 +1564,12 @@ pub const Runtime = struct {
             wayland.surfaceCommit(self.conn, self.surface);
         }
         // WSI path: presents are driven by the swapchain; no wl_shm attach needed
-        const presented_ns = metrics_mod.nowNs();
-        self.metrics.printFirstFrame(presented_ns);
-        self.metrics.markPresent(presented_ns);
+        if (!skip_present) {
+            const presented_ns = metrics_mod.nowNs();
+            self.metrics.printFirstFrame(presented_ns);
+            self.metrics.markPresent(presented_ns);
+        }
+        return !skip_present;
     }
 
     fn dumpFrame(self: *Runtime, n: u32) void {
@@ -1555,16 +1611,22 @@ pub const Runtime = struct {
         if (std.c.getenv("PHANTOM_MAX_FRAMES")) |p| {
             if (std.fmt.parseInt(u32, std.mem.span(p), 10)) |n| max_frames = n else |_| {}
         }
-        try self.present(app); // first frame immediately
+        _ = try self.present(app); // first frame immediately
         self.dumpFrame(0);
         // WSI: the swapchain acquire is the vsync pacer, so pump nonblocking;
         // the shm path is paced by wl_surface frame callbacks (frame_due).
         const use_wsi = self.swapchain != null;
+        var last_presented = true;
         while (!self.quit) {
             // The shm path blocks in poll(); it must also wake for a due key
             // repeat, otherwise holding a key would freeze until the next
             // compositor event.
-            const timeout: i32 = if (use_wsi) 0 else blk: {
+            const timeout: i32 = if (use_wsi and last_presented) 0 else blk: {
+                if (use_wsi and !last_presented) {
+                    const deadline = self.key_repeat.nextDeadline() orelse break :blk @as(i32, 16);
+                    const wait_ms = @divTrunc(@max(@as(i64, 0), deadline - fnnowNs()), std.time.ns_per_ms);
+                    break :blk @intCast(@min(@max(wait_ms, 1), 16));
+                }
                 const deadline = self.key_repeat.nextDeadline() orelse break :blk @as(i32, -1);
                 const wait_ms = @divTrunc(@max(@as(i64, 0), deadline - fnnowNs()), std.time.ns_per_ms);
                 break :blk @intCast(@min(wait_ms, 1_000));
@@ -1573,7 +1635,7 @@ pub const Runtime = struct {
             const repeat_due = self.key_repeat.due(fnnowNs());
             if (use_wsi or self.frame_due or repeat_due) {
                 self.frame_due = false;
-                try self.present(app);
+                last_presented = try self.present(app);
                 self.dumpFrame(frames + 1);
                 frames += 1;
                 if (max_frames) |m| {
