@@ -58,6 +58,12 @@ fn loadXkb() void {
         .state_update_key = sym(*const fn (*xkb_state, u32, u32) callconv(.c) u32, handle, "xkb_state_update_key"),
         .state_key_get_one_sym = sym(*const fn (*xkb_state, u32) callconv(.c) u32, handle, "xkb_state_key_get_one_sym"),
         .keysym_to_utf8 = sym(*const fn (u32, [*]u8, usize) callconv(.c) i32, handle, "xkb_keysym_to_utf8"),
+        .compose_table_new_from_buffer = sym(*const fn (*xkb_context, [*]const u8, usize, ?[*:0]const u8, u32, u32) callconv(.c) ?*xkb_compose_table, handle, "xkb_compose_table_new_from_buffer"),
+        .compose_table_unref = sym(*const fn (*xkb_compose_table) callconv(.c) void, handle, "xkb_compose_table_unref"),
+        .compose_state_new = sym(*const fn (*xkb_compose_table, u32) callconv(.c) ?*xkb_compose_state, handle, "xkb_compose_state_new"),
+        .compose_state_unref = sym(*const fn (*xkb_compose_state) callconv(.c) void, handle, "xkb_compose_state_unref"),
+        .compose_state_feed = sym(*const fn (*xkb_compose_state, u32) callconv(.c) u32, handle, "xkb_compose_state_feed"),
+        .compose_state_get_one_sym = sym(*const fn (*xkb_compose_state) callconv(.c) u32, handle, "xkb_compose_state_get_one_sym"),
     };
 }
 
@@ -90,6 +96,12 @@ const Xkb = struct {
     state_update_key: *const fn (*xkb_state, u32, u32) callconv(.c) u32,
     state_key_get_one_sym: *const fn (*xkb_state, u32) callconv(.c) u32,
     keysym_to_utf8: *const fn (u32, [*]u8, usize) callconv(.c) i32,
+    compose_table_new_from_buffer: *const fn (*xkb_context, [*]const u8, usize, ?[*:0]const u8, u32, u32) callconv(.c) ?*xkb_compose_table,
+    compose_table_unref: *const fn (*xkb_compose_table) callconv(.c) void,
+    compose_state_new: *const fn (*xkb_compose_table, u32) callconv(.c) ?*xkb_compose_state,
+    compose_state_unref: *const fn (*xkb_compose_state) callconv(.c) void,
+    compose_state_feed: *const fn (*xkb_compose_state, u32) callconv(.c) u32,
+    compose_state_get_one_sym: *const fn (*xkb_compose_state) callconv(.c) u32,
 };
 
 fn openLib(paths: []const [*:0]const u8) !*anyopaque {
@@ -143,6 +155,8 @@ pub const zwp_text_input_v3 = opaque {};
 const xkb_context = opaque {};
 const xkb_keymap = opaque {};
 const xkb_state = opaque {};
+const xkb_compose_table = opaque {};
+const xkb_compose_state = opaque {};
 
 const WL_MARSHAL_FLAG_DESTROY: u32 = 1 << 0;
 const XKB_KEYMAP_FORMAT_TEXT_V1: u32 = 1;
@@ -253,6 +267,8 @@ const XkbState = struct {
     ctx: *xkb_context,
     keymap: *xkb_keymap,
     state: *xkb_state,
+    compose_table: ?*xkb_compose_table = null,
+    compose_state: ?*xkb_compose_state = null,
 };
 
 // ====================================================================
@@ -485,6 +501,8 @@ pub const Connection = struct {
     pub fn disconnect(self: *Connection) void {
         w.wl_display_disconnect(self.display);
         if (self.xkb) |*x| {
+            if (x.compose_state) |cs| xkb().compose_state_unref(cs);
+            if (x.compose_table) |ct| xkb().compose_table_unref(ct);
             xkb().state_unref(x.state);
             xkb().keymap_unref(x.keymap);
             xkb().context_unref(x.ctx);
@@ -504,6 +522,18 @@ pub const Connection = struct {
         const x = &(self.xkb orelse return null);
         const keysym = xkb().state_key_get_one_sym(x.state, evdev_key + 8); // evdev -> xkb offset
         if (keysym == 0) return null;
+        if (x.compose_state) |cs| {
+            const res = xkb().compose_state_feed(cs, keysym);
+            const composed_sym = xkb().compose_state_get_one_sym(cs);
+            if (res != 0 and composed_sym != 0) {
+                var buf: [16]u8 = undefined;
+                const n = xkb().keysym_to_utf8(composed_sym, &buf, buf.len);
+                if (n > 1) return std.unicode.utf8Decode(buf[0 .. @intCast(n - 1)]) catch null;
+                return null;
+            }
+            if (res == 1) return null; // composing: dead key consumed, awaiting the next key
+            // nothing (0) or cancelled (3): fall through to the plain keysym
+        }
         var buf: [16]u8 = undefined;
         const n = xkb().keysym_to_utf8(keysym, &buf, buf.len);
         if (n <= 1) return null; // NUL-only or nothing
@@ -999,6 +1029,37 @@ fn seatNameListener(data: ?*anyopaque, seat: *wl_seat, name: [*:0]const u8) call
     _ = name;
     pushEvent(data, seat, 1, null, 0, .{});
 }
+/// Build a compose table/state from $XCOMPOSEFILE or the system en_US.UTF-8
+/// Compose file. Best-effort: missing file or library support leaves both
+/// fields null and keyChar keeps its per-codepoint behaviour.
+const ComposePair = struct { table: ?*xkb_compose_table, state: ?*xkb_compose_state };
+
+fn loadCompose(alloc: std.mem.Allocator, ctx: *xkb_context) ComposePair {
+    const empty: ComposePair = .{ .table = null, .state = null };
+    const path: [*:0]const u8 = std.c.getenv("XCOMPOSEFILE") orelse "/usr/share/X11/locale/en_US.UTF-8/Compose";
+    const fd = std.posix.openat(std.posix.AT.FDCWD, std.mem.span(path), .{ .ACCMODE = .RDONLY }, 0) catch return empty;
+    defer _ = std.c.close(fd);
+    const buf = alloc.alloc(u8, 1024 * 1024) catch return empty;
+    defer alloc.free(buf);
+    var got: usize = 0;
+    while (got < buf.len) {
+        const n = std.posix.read(fd, buf[got..]) catch break;
+        if (n == 0) break;
+        got += n;
+    }
+    if (got == 0) return empty;
+    const z = alloc.alloc(u8, got + 1) catch return empty;
+    defer alloc.free(z);
+    @memcpy(z[0..got], buf[0..got]);
+    z[got] = 0;
+    const table = xkb().compose_table_new_from_buffer(ctx, z.ptr, got, "en_US.UTF-8", 1, 0) orelse return empty;
+    const state = xkb().compose_state_new(table, 0) orelse {
+        xkb().compose_table_unref(table);
+        return empty;
+    };
+    return .{ .table = table, .state = state };
+}
+
 fn keyboardKeymapListener(data: ?*anyopaque, kb: *wl_keyboard, format: u32, fd: i32, size: u32) callconv(.c) void {
     const self: *Connection = @alignCast(@ptrCast(data orelse { _ = std.os.linux.close(fd); return; }));
     // Format 1 = XKB v1 (text). Read the keymap from the fd and build an xkb state.
@@ -1033,12 +1094,15 @@ fn keyboardKeymapListener(data: ?*anyopaque, kb: *wl_keyboard, format: u32, fd: 
                 pushEvent(data, kb, 0, null, 2, .{ format, size });
                 return;
             };
+            const compose = loadCompose(self.alloc, ctx);
             if (self.xkb) |*old| {
+                if (old.compose_state) |cs| xkb().compose_state_unref(cs);
+                if (old.compose_table) |ct| xkb().compose_table_unref(ct);
                 xkb().state_unref(old.state);
                 xkb().keymap_unref(old.keymap);
                 xkb().context_unref(old.ctx);
             }
-            self.xkb = .{ .ctx = ctx, .keymap = km, .state = state };
+            self.xkb = .{ .ctx = ctx, .keymap = km, .state = state, .compose_table = compose.table, .compose_state = compose.state };
         } else {
             xkb().context_unref(ctx);
         }
@@ -1276,4 +1340,18 @@ test "shm buffer allocate and deinit" {
     defer shm.deinit();
     try std.testing.expectEqual(64 * 4, shm.stride);
     try std.testing.expect(shm.pixels.len == 64 * 64 * 4);
+}
+
+test "xkb compose: dead acute + e composes to e-acute" {
+    if (g_xkb == null) loadXkb();
+    const x = &(g_xkb orelse return error.SkipZigTest);
+    const ctx = x.context_new(0) orelse return error.SkipZigTest;
+    defer x.context_unref(ctx);
+    const c = loadCompose(std.testing.allocator, ctx);
+    const cs = c.state orelse return error.SkipZigTest;
+    defer x.compose_state_unref(cs);
+    defer if (c.table) |t| x.compose_table_unref(t);
+    try std.testing.expectEqual(@as(u32, 1), x.compose_state_feed(cs, 0xFE51)); // dead_acute -> composing
+    _ = x.compose_state_feed(cs, 'e');
+    try std.testing.expectEqual(@as(u32, 0xE9), x.compose_state_get_one_sym(cs)); // e-acute
 }
