@@ -487,6 +487,7 @@ pub const Runtime = struct {
     frame_cb: ?u32 = null,
     last_quad_hash: u64 = 0,
     quad_hash_valid: bool = false,
+    simulated_device_loss: bool = false,
     pending_events: std.ArrayList(input.Event),
     events_arena: std.heap.ArenaAllocator,
     app_ref: ?*const App = null,
@@ -828,6 +829,47 @@ pub const Runtime = struct {
     fn makeShmObjects(self: *Runtime) !void {
         self.shm_pool = try wayland.shmCreatePool(self.conn, self.ids.shm.?, self.shm_buf.fd, @intCast(self.shm_buf.pixels.len));
         self.buffer = try wayland.shmPoolCreateBuffer(self.conn, self.shm_pool, 0, @intCast(self.width), @intCast(self.height), @intCast(self.shm_buf.stride), 0);
+    }
+
+    /// Recreate the Vulkan device after a device loss: destroy GPU children
+    /// and the device/instance, create a fresh device, and rebuild the text
+    /// pipeline and swapchain at the current size.
+    fn recoverDevice(self: *Runtime) !void {
+        if (self.gt) |*g| {
+            g.deinitSoft(&self.vk, &self.dev);
+            self.gt = null;
+        }
+        if (self.swapchain) |sc| {
+            sc.deinit(&self.vk, &self.dev);
+            std.heap.page_allocator.destroy(sc);
+            self.swapchain = null;
+        }
+        _ = self.vk.vkDeviceWaitIdle(self.dev.device);
+        self.vk.vkDestroyDevice(self.dev.device, null);
+        self.vk.vkDestroyInstance(self.dev.instance, null);
+        self.vk_loaded = false;
+        self.quad_hash_valid = false;
+        try device.createDevice(&self.vk, &self.dev);
+        self.vk_loaded = true;
+        std.debug.print("phantom: Vulkan device recreated\n", .{});
+        if (self.atlas) |a| {
+            if (text_gpu.GpuText.init(&self.vk, &self.dev, self.width, self.height, a.atlas_w, a.atlas_h)) |g| {
+                self.gt = g;
+                self.gt.?.uploadAtlas(&self.vk, &self.dev, a.atlas) catch {
+                    std.debug.print("phantom: device recovery: uploadAtlas failed\n", .{});
+                    self.gt = null;
+                };
+            } else |e| std.debug.print("phantom: device recovery: GpuText.init failed: {s}\n", .{@errorName(e)});
+        }
+        if (self.surface != 0) {
+            if (self.conn.proxyFromToken(self.surface)) |proxy| {
+                if (swapchain_mod.Swapchain.init(&self.vk, &self.dev, @as(?*anyopaque, self.conn.display), @as(?*anyopaque, proxy), self.width, self.height, std.heap.page_allocator)) |sc| {
+                    const boxed = try std.heap.page_allocator.create(swapchain_mod.Swapchain);
+                    boxed.* = sc;
+                    self.swapchain = boxed;
+                } else |e| std.debug.print("phantom: device recovery: swapchain init failed: {s}\n", .{@errorName(e)});
+            }
+        }
     }
 
     pub fn deinit(self: *Runtime) void {
@@ -1496,18 +1538,45 @@ pub const Runtime = struct {
                     if (skip_present) {
                         if (std.c.getenv("PHANTOM_DEBUG_QUADS") != null) std.debug.print("phantom: present skipped (identical quads)\n", .{});
                     } else {
+                    if (std.c.getenv("PHANTOM_SIMULATE_DEVICE_LOST") != null and !self.simulated_device_loss and self.vk_loaded) {
+                        self.simulated_device_loss = true;
+                        std.debug.print("phantom: simulating device loss\n", .{});
+                        self.recoverDevice() catch |e| std.debug.print("phantom: device recovery failed: {s}\n", .{@errorName(e)});
+                    }
                     if (self.gt != null and self.swapchain != null) {
                         self.gt.?.renderPresent(&self.vk, &self.dev, self.quads_buf[0..n], self.swapchain.?) catch |e| blk: {
                             if (std.c.getenv("PHANTOM_DEBUG_QUADS") != null) std.debug.print("phantom: renderPresent error: {s}\n", .{@errorName(e)});
                             if (e == error.OutOfDate) {
                                 self.swapchain.?.recreate(&self.vk, &self.dev, self.width, self.height) catch {};
+                            } else if ((e == error.PresentFailed or e == error.QueueSubmitFailed or e == error.AcquireFailed) and self.vk.vkDeviceWaitIdle(self.dev.device) != device.VK_SUCCESS) {
+                                std.debug.print("phantom: device lost ({s}); recovering\n", .{@errorName(e)});
+                                self.recoverDevice() catch |re| std.debug.print("phantom: device recovery failed: {s}\n", .{@errorName(re)});
+                                if (self.gt != null and self.swapchain != null) {
+                                    self.gt.?.renderPresent(&self.vk, &self.dev, self.quads_buf[0..n], self.swapchain.?) catch |e2| {
+                                        if (e2 == error.OutOfDate) self.swapchain.?.recreate(&self.vk, &self.dev, self.width, self.height) catch {};
+                                    };
+                                }
                             }
                             break :blk;
                         };
                     } else if (self.gt) |*g| {
-                        try g.render(&self.vk, &self.dev, self.quads_buf[0..n]);
-                        const src = g.pixels();
-                        @memcpy(self.shm_buf.pixels[0..src.len], src);
+                        g.render(&self.vk, &self.dev, self.quads_buf[0..n]) catch |e| blk: {
+                            if ((e == error.QueueSubmitFailed or e == error.WaitFenceFailed or e == error.ResetFenceFailed) and self.vk.vkDeviceWaitIdle(self.dev.device) != device.VK_SUCCESS) {
+                                std.debug.print("phantom: device lost ({s}); recovering\n", .{@errorName(e)});
+                                self.recoverDevice() catch |re| return re;
+                                if (self.gt) |*g2| {
+                                    try g2.render(&self.vk, &self.dev, self.quads_buf[0..n]);
+                                    const src2 = g2.pixels();
+                                    @memcpy(self.shm_buf.pixels[0..src2.len], src2);
+                                }
+                                break :blk;
+                            }
+                            return e;
+                        };
+                        if (self.gt != null) {
+                            const src = self.gt.?.pixels();
+                            @memcpy(self.shm_buf.pixels[0..src.len], src);
+                        }
                     } else {
                         // Software-shm: clear to void, rasterize the same
                         // quad list on the CPU (solid rects + atlas glyphs).
