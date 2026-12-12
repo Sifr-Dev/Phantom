@@ -5,7 +5,7 @@ A zero-dependency, Vulkan-native Linux application framework written from scratc
 <p>
   <a href="https://github.com/Sifr-Dev/Phantom/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Sifr-Dev/Phantom/actions/workflows/ci.yml/badge.svg"></a>
   <img alt="Zig 0.17.1" src="https://img.shields.io/badge/ZIG-0.17.1-ffb86b?logo=zig&logoColor=white">
-  <img alt="Tests: 179 passing" src="https://img.shields.io/badge/TESTS-179_PASSING-39c5cf">
+  <img alt="179 tests passed with the VT performance gate skipped" src="https://img.shields.io/badge/TESTS-179_passed_performance_gate_skipped-39c5cf">
   <img alt="License: MIT" src="https://img.shields.io/badge/LICENSE-MIT-2ea043">
   <img alt="Linux x86_64" src="https://img.shields.io/badge/LINUX-x86__64-58a6ff?logo=linux&logoColor=white">
 </p>
@@ -304,10 +304,9 @@ Phantom. It is not a separate product.
 
 ## Releases
 
-Each release is a source archive built from its tag with `tools/release.sh`
-(`git archive`, so `build.zig.zon` is at the archive root) plus a SHA-256
-published with the GitHub release. `zig fetch --save <archive-url>` records the
-package hash for consumers. No 0.x release promises API or ABI stability.
+The [Git tags](https://github.com/Sifr-Dev/Phantom/tags) identify source versions. To build a source archive from a clean checkout, run `sh tools/release.sh <tag>`. The script prints the archive’s SHA-256. Publishing the archive is a separate [release step](docs/RELEASE.md).
+
+Check that the asset exists on the [Releases page](https://github.com/Sifr-Dev/Phantom/releases) before using `zig fetch --save <archive-url>`. No 0.x release promises API or ABI stability.
 
 ## Documentation
 
