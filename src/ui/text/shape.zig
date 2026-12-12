@@ -94,7 +94,7 @@ pub fn shape(allocator: std.mem.Allocator, font_data: []const u8, units_per_em: 
 
 test "HarfBuzz shapes Arabic in visual order with joining" {
     if (!available()) return error.SkipZigTest;
-    const fd = try std.posix.openat(std.posix.AT.FDCWD, "/usr/share/fonts/noto/NotoSansArabic-Regular.ttf", .{ .ACCMODE = .RDONLY }, 0);
+    const fd = std.posix.openat(std.posix.AT.FDCWD, "/usr/share/fonts/noto/NotoSansArabic-Regular.ttf", .{ .ACCMODE = .RDONLY }, 0) catch return error.SkipZigTest;
     defer _ = std.c.close(fd);
     const bytes = try std.testing.allocator.alloc(u8, 4 * 1024 * 1024);
     defer std.testing.allocator.free(bytes);
