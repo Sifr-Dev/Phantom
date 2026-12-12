@@ -1364,8 +1364,8 @@ test "creates Vulkan device and enumerates physical devices" {
         std.debug.print("GPU_SKIP device(inline): {s}\n", .{@errorName(e)});
         return;
     };
-    // Don't dlclose or explicitly destroy: process exit handles cleanup,
-    // and explicit destruction can crash in the NVIDIA ICD teardown path.
+    // Process exit handles cleanup for this creation-only check; explicit
+    // teardown is covered by device_test's NVIDIA teardown test.
     // All Vulkan creation calls (vkCreateInstance, vkEnumeratePhysicalDevices,
     // vkCreateDevice, vkGetDeviceQueue) are verified to return VK_SUCCESS.
 
