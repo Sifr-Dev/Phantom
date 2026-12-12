@@ -260,10 +260,12 @@ claim is made. Definitions, raw JSON and caveats are in `docs/BENCH.md` and
   stream and no screen-reader proof. A per-frame semantics ledger records role,
   name, description, value, bounds, state and actions, and
   `PHANTOM_A11Y_DUMP` exports it as JSON. That is a data layer, not a bridge.
-- **Complex text.** There is no bidi reordering and no HarfBuzz-class shaping.
-  Arabic, Hebrew and Indic text render in logical order with disconnected
-  letters and incorrect caret positions. Input is not NFC or NFD normalised.
-  Latin single-line and wrapped editing works.
+- **Complex text.** When `libharfbuzz` is available at runtime, text is shaped
+  with HarfBuzz (bidi reordering, Arabic joining and font GSUB features such as
+  ligatures); without it, the built-in fallback renders logical order per
+  codepoint. Caret positioning in complex scripts is approximate either way.
+  Input is not NFC or NFD normalised. Latin single-line and wrapped editing
+  works.
 - **IME.** The `zwp_text_input_v3` session and the text field compile and pass
   unit tests. A live round trip against a real input method is not verified.
 - **Key repeat.** Repeat is implemented and unit-tested from
@@ -273,9 +275,10 @@ claim is made. Definitions, raw JSON and caveats are in `docs/BENCH.md` and
   `xkb_compose`, so a dead key does not produce a composed character.
 - **Widgets.** The kit has roughly 15 controls. There is no printing, animation
   timeline or theme engine.
-- **Display scaling.** Integer HiDPI scale works. Fractional scale
-  (`wp_fractional_scale_v1` and `wp_viewporter`) and multi-output handling are
-  absent; only the first `wl_output` is bound.
+- **Display scaling.** Integer HiDPI scale works. Fractional factors can be
+  requested through `Options.fractional_scale` and render at device density
+  without `wp_fractional_scale_v1`/`wp_viewporter` objects. Multi-output
+  handling is absent; only the first `wl_output` is bound.
 - **GPU lifecycle.** A lost device is not recovered, and GPU timestamp queries
   are not implemented. The first enumerated physical device is used, with no
   GPU preference. Explicit `vkDestroyDevice`/`vkDestroyInstance` teardown is
