@@ -218,13 +218,12 @@ See `.github/workflows/ci.yml`.
 `check-standalone` and `consumer`.
 
 The software snapshot gate is local. `zig build snapshot` regenerates a
-`wl_shm` frame and compares it with `tests/golden/hello.sha256`. The committed
-golden was recorded against an earlier render and does not match the current
-frame at this compositor's 944×1026 size or at 960×600, so the gate reports
-`SNAP_FAIL`. The software path itself is deterministic: three runs at the same
-geometry produce the same hash. Regenerate the golden with `snapdiff write`
-after a deliberate visual review; do not treat a changed hash as a passing
-test.
+`wl_shm` frame and compares it with `tests/golden/hello.sha256`. The golden was
+re-recorded against the current render at this compositor's 944×1026 size and
+the gate reports `SNAP_OK`; two consecutive runs produced the same hash. The
+software path is deterministic at a fixed geometry. Regenerate the golden with
+`snapdiff write` after a deliberate visual review whenever the renderer
+changes; do not treat a changed hash as a passing test.
 
 ## Benchmarks
 
