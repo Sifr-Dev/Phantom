@@ -279,11 +279,12 @@ claim is made. Definitions, raw JSON and caveats are in `docs/BENCH.md` and
   requested through `Options.fractional_scale` and render at device density
   without `wp_fractional_scale_v1`/`wp_viewporter` objects. Multi-output
   handling is absent; only the first `wl_output` is bound.
-- **GPU lifecycle.** A lost device is not recovered, and GPU timestamp queries
-  are not implemented. The first enumerated physical device is used, with no
-  GPU preference. Explicit `vkDestroyDevice`/`vkDestroyInstance` teardown is
-  covered by a regression test and passes on the NVIDIA 620.73.04 driver;
-  production paths destroy device-child objects before the device and instance.
+- **GPU lifecycle.** A lost device is recreated automatically: children are
+  destroyed, the device waits idle, a fresh device is created and the text
+  pipeline and swapchain are rebuilt (the in-flight frame is dropped). GPU
+  timestamp queries are not implemented. The first enumerated physical device
+  is used, with no GPU preference. Explicit teardown and device-loss recovery
+  are regression-tested on the NVIDIA 620.73.04 driver.
 - **Idle redraw.** The runtime hashes the quad list each frame and skips
   rendering and presentation when it is identical to the last presented frame
   (the window still paces on vsync/input). There is no damage-region tracking,
