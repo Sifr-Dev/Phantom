@@ -627,8 +627,8 @@ pub const GpuText = struct {
         return self;
     }
 
-    /// Destroy all device-child objects (safe on NVIDIA; only
-    /// vkDestroyDevice/vkDestroyInstance crash there). Used on resize.
+    /// Destroy all device-child objects before the device and instance.
+    /// Used on resize and on the final teardown path.
     pub fn deinitSoft(self: *GpuText, vk: *Vulkan, dev: *const Device) void {
         const h = dev.device;
         vk.vkDestroyFence(h, self.fence, null);
