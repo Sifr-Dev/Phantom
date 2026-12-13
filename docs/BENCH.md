@@ -72,24 +72,6 @@ Medians of three runs:
 - **No GPU-time claim.** `render_ms` remains vsync-wait dominated. There are no
   Vulkan timestamp queries, so no column in this table is GPU cost.
 
-## Caveats
-
-- One machine, one driver, one compositor. A lavapipe, Intel and AMD baseline is
-  missing.
-- Frame pacing and CPU numbers move by roughly 10 to 20 percent between sessions
-  on a busy host. Peak RSS moves much more: the same binaries differed by more
-  than 50 percent across sessions on this host while frame and CPU medians
-  stayed within a few percent. Compare rows inside one session, and rerun on a
-  quiet machine before treating a small difference as real.
-- The two Phantom rows are the same scene and the same binary with different
-  present paths. The wl_shm row exists as a portability fallback, not as the
-  recommended desktop mode.
-- GTK4 and Qt6 are mature toolkits measured through their normal application
-  paths. They do more per frame than Phantom in areas the scene does not
-  exercise, such as accessibility trees and theme resolution.
-- The scene measures labels, layout and presentation. It does not measure text
-  shaping, images, video, scrolling or input latency.
-
 ## Reproduce
 
 ```sh

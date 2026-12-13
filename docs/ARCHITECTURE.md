@@ -133,25 +133,3 @@ render and does not match the current frame, so the gate reports `SNAP_FAIL`; it
 is a local gate, not a headless CI step. If you change the font, rasterizer or
 theme defaults, regenerate it with `snapdiff write`, inspect the frame, and
 record the intentional visual change before committing.
-
-## Known limitations
-
-- `vkDestroyDevice` and `vkDestroyInstance` crash in the NVIDIA ICD teardown
-  path; tests skip explicit destruction and let process exit clean up.
-- Flexbox subset only: no wrap, and no align or justify beyond stretch.
-- Text: no shaping, no kerning, no bidi reordering and no complex-script
-  joining. Codepoint to glyph to advance only, so Arabic, Hebrew and Indic text
-  is not rendered correctly. Input is not NFC or NFD normalised.
-- Composite glyphs support translation and 2×2 transforms, enough for Latin
-  accents such as e-acute.
-- Integer HiDPI scale works. There is no `wp_fractional_scale_v1`, no
-  `wp_viewporter`, and only the first `wl_output` is bound.
-- There is no GPU device-loss recovery and no Vulkan timestamp query; the first
-  enumerated physical device is used with no GPU preference. `render_ms` is
-  vsync-wait dominated.
-- Compose and dead-key sequences are not wired to `xkb_compose`, so a dead key
-  does not produce a composed character.
-- Every presented frame redraws the whole quad list. There is no damage
-  tracking, so an idle window keeps presenting.
-- Incoming paste, clipboard ownership and URI-list drop work. Outgoing drag is
-  not implemented.

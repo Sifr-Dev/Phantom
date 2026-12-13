@@ -126,30 +126,6 @@ driver.
 - **Terminal and audio in the framework.** The VT parser, PTY, terminal server
   and audio sink are first-class modules, not examples.
 
-## What Phantom does not match
-
-- **Widget breadth.** Qt and GTK have thousands of controls and behaviours.
-  Phantom has roughly 15.
-- **Accessibility.** Qt and GTK expose mature AT-SPI trees and events. Phantom
-  has a semantics data model and a JSON export, not a bridge.
-- **Text.** Qt, GTK and modern toolkits shape complex scripts and reorder
-  bidirectional text. Phantom does neither.
-- **Platforms.** Phantom is Linux only. Qt and GTK cover more systems; GPUI and
-  nanoui cover macOS and Windows.
-- **Motion and design systems.** nanoui, MyGo and GPUI ship animation and
-  component systems. Phantom has a small motion module and a small kit.
-- **System integration.** Portals, notifications, tray icons, file pickers and
-  update mechanisms are not part of Phantom.
-
-## Non-goals
-
-- **X11 as a first-class backend.** Phantom targets Wayland. XWayland remains
-  the bridge for legacy clients.
-- **A webview.** Apps that need HTML should use a browser engine, not Phantom.
-- **A drop-in replacement for GTK or Qt.** Phantom is for new applications and
-  for code that wants the whole stack in the tree.
-- **A stable ABI before 1.0.** Pre-1.0 releases make no compatibility promise.
-
 ## Sources
 
 - Qt: https://www.qt.io/development/qt-framework
