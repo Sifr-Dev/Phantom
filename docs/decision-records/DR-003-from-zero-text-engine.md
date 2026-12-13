@@ -23,13 +23,6 @@ dependency.
 - Atlas: shelf packing into 1024×1024 R8, with texel (0,0) reserved white so
   solid rectangles use the same texture.
 
-## Deliberately out of scope
-
-No shaping, no kerning, no bidi reordering and no complex-script joining. The
-path is codepoint to glyph to advance. Arabic, Hebrew and Indic text is
-therefore not rendered correctly. This is stated in `docs/ARCHITECTURE.md` and
-in the README limitations.
-
 ## Evidence
 
 Against `/usr/share/fonts/liberation/LiberationSans-Regular.ttf`:

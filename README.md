@@ -254,48 +254,6 @@ snapshot of one session.
 claim is made. Definitions, raw JSON and caveats are in `docs/BENCH.md` and
 `docs/bench/`.
 
-## What it does not do
-
-- **Accessibility.** There is no AT-SPI or D-Bus bridge, no accessibility event
-  stream and no screen-reader proof. A per-frame semantics ledger records role,
-  name, description, value, bounds, state and actions, and
-  `PHANTOM_A11Y_DUMP` exports it as JSON. That is a data layer, not a bridge.
-- **Complex text.** When `libharfbuzz` is available at runtime, text is shaped
-  with HarfBuzz (bidi reordering, Arabic joining and font GSUB features such as
-  ligatures); without it, the built-in fallback renders logical order per
-  codepoint. Caret positioning in complex scripts is approximate either way.
-  Input is not NFC or NFD normalised. Latin single-line and wrapped editing
-  works.
-- **IME.** The `zwp_text_input_v3` session and the text field compile and pass
-  unit tests. A live round trip against a real input method is not verified.
-- **Key repeat.** Repeat is implemented and unit-tested from
-  `wl_keyboard.repeat_info`. It has not been exercised against a live keyboard
-  here; headless compositors offer no key injection.
-- **Keyboard composition.** Compose and dead-key sequences are not wired to
-  `xkb_compose`, so a dead key does not produce a composed character.
-- **Widgets.** The kit has roughly 15 controls. There is no printing, animation
-  timeline or theme engine.
-- **Display scaling.** Integer HiDPI scale works. Fractional factors can be
-  requested through `Options.fractional_scale` and render at device density
-  without `wp_fractional_scale_v1`/`wp_viewporter` objects. Multi-output
-  handling is absent; only the first `wl_output` is bound.
-- **GPU lifecycle.** A lost device is recreated automatically: children are
-  destroyed, the device waits idle, a fresh device is created and the text
-  pipeline and swapchain are rebuilt (the in-flight frame is dropped). GPU
-  timestamp queries are not implemented. The first enumerated physical device
-  is used, with no GPU preference. Explicit teardown and device-loss recovery
-  are regression-tested on the NVIDIA 620.73.04 driver.
-- **Idle redraw.** The runtime hashes the quad list each frame and skips
-  rendering and presentation when it is identical to the last presented frame
-  (the window still paces on vsync/input). There is no damage-region tracking,
-  so a changed frame is fully redrawn.
-- **Clipboard and drag and drop.** Paste, selection ownership and URI-list drop
-  work. Outgoing drag is not implemented.
-- **Snapshot gate.** The golden frame is tied to the compositor's window
-  geometry, as described under Verification.
-- **Stability.** No stable API or ABI. The framework is pre-1.0.
-- **Platforms.** Linux only. macOS and Windows backends do not exist.
-
 ## Ecosystem
 
 - **Janus** (`Sifr-Dev/janus`): GPU-native terminal built on this framework.
