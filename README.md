@@ -10,7 +10,7 @@ A zero-dependency, Vulkan-native Linux application framework written from scratc
   <img alt="Linux x86_64" src="https://img.shields.io/badge/LINUX-x86__64-58a6ff?logo=linux&logoColor=white">
 </p>
 
-<p align="center"><img src="assets/brand/product.svg" alt="Phantom" width="64" height="64"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/Sifr-Dev/phantom/main/.github/banner.svg" alt="Phantom" width="72" height="72"></p>
 
 <p>
   <sub><a href="README.ar.md">العربية</a> · <strong>English</strong></sub>
