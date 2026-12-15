@@ -159,6 +159,7 @@ pub fn build(b: *std.Build) void {
         .{ "src/audio_shim.zig", "audio_shim" },
         .{ "src/gpu/vulkan/text.zig", "vulkan_text" },
         .{ "src/gpu_text_test.zig", "gpu_text_test" },
+        .{ "tools/phantom/doctor.zig", "phantom_doctor" },
     };
     inline for (units) |unit| {
         const mod = b.createModule(.{
