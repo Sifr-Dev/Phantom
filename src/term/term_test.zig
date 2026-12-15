@@ -178,6 +178,95 @@ test "insert/delete chars and lines" {
     std.debug.print("VT_DELCHARS_OK\n", .{});
 }
 
+test "VPA clamps the cursor to the last row" {
+    var g = try grid_mod.Grid.init(std.testing.allocator, 10, 3);
+    defer g.deinit();
+    var p = vt.Parser{};
+    try feed(&g, &p, "\x1b[999dX");
+    try std.testing.expectEqual(@as(u32, 2), g.cy);
+    try std.testing.expectEqual(@as(u21, 'X'), g.lineAt(2).cells[0].cp);
+    std.debug.print("VT_VPA_CLAMP_OK\n", .{});
+}
+
+test "DECSTBM out-of-range region clamps instead of inverting" {
+    var g = try grid_mod.Grid.init(std.testing.allocator, 10, 3);
+    defer g.deinit();
+    var p = vt.Parser{};
+    try feed(&g, &p, "\x1b[999;998rAB");
+    try std.testing.expect(g.scroll_top <= g.scroll_bottom);
+    try std.testing.expectEqual(@as(u32, 2), g.scroll_bottom);
+    try std.testing.expectEqual(@as(u21, 'A'), g.lineAt(0).cells[0].cp);
+    std.debug.print("VT_DECSTBM_CLAMP_OK\n", .{});
+}
+
+test "escape sequences and UTF-8 split across feeds" {
+    var g = try grid_mod.Grid.init(std.testing.allocator, 10, 3);
+    defer g.deinit();
+    var p = vt.Parser{};
+    try feed(&g, &p, "\x1b[3");
+    try feed(&g, &p, "1mZ");
+    try feed(&g, &p, "\xc3");
+    try feed(&g, &p, "\xa9");
+    const line = g.lineAt(0);
+    try std.testing.expectEqual(@as(u21, 'Z'), line.cells[0].cp);
+    try std.testing.expectEqual(grid_mod.PALETTE_FLAG | 1, line.cells[0].fg);
+    try std.testing.expectEqual(@as(u21, 0xE9), line.cells[1].cp);
+    std.debug.print("VT_SPLIT_FEED_OK\n", .{});
+}
+
+test "invalid UTF-8 emits replacement and reprocesses the byte" {
+    var g = try grid_mod.Grid.init(std.testing.allocator, 10, 3);
+    defer g.deinit();
+    var p = vt.Parser{};
+    // 0xC3 promises a continuation byte; '(' is not one, so it must be
+    // printed after the replacement char, not swallow the sequence.
+    try feed(&g, &p, "\xc3(Z");
+    const line = g.lineAt(0);
+    try std.testing.expectEqual(@as(u21, 0xFFFD), line.cells[0].cp);
+    try std.testing.expectEqual(@as(u21, '('), line.cells[1].cp);
+    try std.testing.expectEqual(@as(u21, 'Z'), line.cells[2].cp);
+    // A control byte likewise aborts the pending sequence first.
+    var g2 = try grid_mod.Grid.init(std.testing.allocator, 10, 3);
+    defer g2.deinit();
+    var p2 = vt.Parser{};
+    try feed(&g2, &p2, "\xc3\r\nX");
+    try std.testing.expectEqual(@as(u21, 0xFFFD), g2.lineAt(0).cells[0].cp);
+    try std.testing.expectEqual(@as(u21, 'X'), g2.lineAt(1).cells[0].cp);
+    std.debug.print("VT_UTF8_INVALID_OK\n", .{});
+}
+
+test "save/restore cursor and empty CSI SGR reset" {
+    var g = try grid_mod.Grid.init(std.testing.allocator, 10, 3);
+    defer g.deinit();
+    var p = vt.Parser{};
+    try feed(&g, &p, "ab\x1b7\x1b[31mcd\x1b8X");
+    const line = g.lineAt(0);
+    try std.testing.expectEqual(@as(u21, 'X'), line.cells[2].cp);
+    try std.testing.expectEqual(grid_mod.DEFAULT_COLOR, line.cells[2].fg);
+    try feed(&g, &p, "\x1b[31mA\x1b[mB");
+    try std.testing.expectEqual(grid_mod.PALETTE_FLAG | 1, g.lineAt(0).cells[3].fg);
+    try std.testing.expectEqual(grid_mod.DEFAULT_COLOR, g.lineAt(0).cells[4].fg);
+    std.debug.print("VT_SAVE_RESTORE_OK\n", .{});
+}
+
+test "insert/delete lines within the scroll region" {
+    var g = try grid_mod.Grid.init(std.testing.allocator, 6, 3);
+    defer g.deinit();
+    var p = vt.Parser{};
+    try feed(&g, &p, "L1\r\nL2\r\nL3");
+    try feed(&g, &p, "\x1b[2;1H\x1b[L"); // insert a blank line at row 2
+    try std.testing.expectEqual(@as(u21, 'L'), g.lineAt(0).cells[0].cp);
+    try std.testing.expectEqual(@as(u21, ' '), g.lineAt(1).cells[0].cp);
+    try std.testing.expectEqual(@as(u21, ' '), g.lineAt(1).cells[1].cp);
+    // L2 was pushed to the last row; L3 fell off the bottom of the region.
+    try std.testing.expectEqual(@as(u21, 'L'), g.lineAt(2).cells[0].cp);
+    try std.testing.expectEqual(@as(u21, '2'), g.lineAt(2).cells[1].cp);
+    try feed(&g, &p, "\x1b[M"); // delete it again
+    try std.testing.expectEqual(@as(u21, 'L'), g.lineAt(1).cells[0].cp);
+    try std.testing.expectEqual(@as(u21, '2'), g.lineAt(1).cells[1].cp);
+    std.debug.print("VT_INSLINES_OK\n", .{});
+}
+
 test "parser benchmark: 5 MB of mixed output" {
     // page allocator: representative of the server process (testing allocator
     // adds per-allocation safety checks that dominate here)
