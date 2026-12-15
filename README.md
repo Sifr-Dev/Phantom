@@ -5,7 +5,7 @@ A zero-dependency, Vulkan-native Linux application framework written from scratc
 <p>
   <a href="https://github.com/Sifr-Dev/Phantom/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Sifr-Dev/Phantom/actions/workflows/ci.yml/badge.svg"></a>
   <img alt="Zig 0.17.1" src="https://img.shields.io/badge/ZIG-0.17.1-ffb86b?logo=zig&logoColor=white">
-  <img alt="179 tests passed with the VT performance gate skipped" src="https://img.shields.io/badge/TESTS-179_passed_performance_gate_skipped-39c5cf">
+  <img alt="184 tests passed with the VT performance gate skipped" src="https://img.shields.io/badge/TESTS-184_passed_performance_gate_skipped-39c5cf">
   <img alt="License: MIT" src="https://img.shields.io/badge/LICENSE-MIT-2ea043">
   <img alt="Linux x86_64" src="https://img.shields.io/badge/LINUX-x86__64-58a6ff?logo=linux&logoColor=white">
 </p>
@@ -115,8 +115,9 @@ Run the test suite:
 PHANTOM_SKIP_PERF_GATE=1 zig build test
 ```
 
-On this host the suite reports **179 tests passed, 0 failed**, across 20 test
-executables and 41 build steps. `PHANTOM_SKIP_PERF_GATE` skips the
+On this host the suite reports **184 tests passed, 0 failed**, across 21 test
+executables and 43 build steps (`zig build test --summary all`).
+`PHANTOM_SKIP_PERF_GATE` skips the
 machine-dependent VT throughput assertion, as CI does. Debug, ReleaseSafe and
 ReleaseFast builds all exit 0.
 
@@ -281,6 +282,7 @@ Check that the asset exists on the [Releases page](https://github.com/Sifr-Dev/P
 - [Landscape](docs/LANDSCAPE.md)
 - [Reference applications](docs/REFERENCE_APPS.md)
 - [Release process](docs/RELEASE.md)
+- [Security policy](SECURITY.md)
 - [Decision records](docs/decision-records/)
 
 <p align="center"><picture><source media="(prefers-color-scheme: light)" srcset="assets/brand/lockup-horizontal-light.svg"><img src="assets/brand/lockup-horizontal-dark.svg" alt="Sifr" width="240"></picture><br><sub><a href="https://sifr.is-a.dev/p/phantom/">Phantom</a> · part of <a href="https://sifr.is-a.dev">Sifr</a> · <a href="assets/brand/README.md">Brand assets</a></sub></p>
