@@ -152,6 +152,19 @@ test "GPU text: atlas upload + glyph quad renders exact pixels" {
     try std.testing.expectEqualSlices(u8, &.{ 0x45, 0xB5, 0xEB, 0xFF }, atPx(px2, W, @as(u32, @intFromFloat(qx2)) + sp[0], @as(u32, @intFromFloat(qy)) + sp[1]));
     try std.testing.expectEqualSlices(u8, &.{ 0x0B, 0x06, 0x04, 0xFF }, atPx(px2, W, @as(u32, @intFromFloat(qx)) + sp[0], @as(u32, @intFromFloat(qy)) + sp[1]));
 
+    // Timestamp queries: reported when the driver has a usable period.
+    if (gt.lastGpuUs()) |us| {
+        std.debug.print("GPU_TIMESTAMP_OK us={d:.3} period_ns={d:.3}\n", .{ us, gt.timestamp_period_ns });
+        try std.testing.expect(us >= 0);
+    } else {
+        std.debug.print("GPU_TIMESTAMP_SKIP period_ns={d:.3} (driver period 0 or query unavailable)\n", .{gt.timestamp_period_ns});
+    }
+    // Re-upload after first upload exercises the SHADER_READ_ONLY ->
+    // TRANSFER_DST layout transition (persistent staging path).
+    try gt.uploadAtlas(&vk, &dev, at.atlas);
+    try gt.render(&vk, &dev, &.{quad2});
+    try std.testing.expectEqualSlices(u8, &.{ 0x45, 0xB5, 0xEB, 0xFF }, atPx(gt.pixels(), W, @as(u32, @intFromFloat(qx2)) + sp[0], @as(u32, @intFromFloat(qy)) + sp[1]));
+
     std.debug.print("GPU_TEXT_OK bytes={d} solid=45B5EBFF hole/void=0B0604FF moved-frame verified\n", .{px2.len});
 
     // PPM dump of the second frame (BGRA -> RGB).

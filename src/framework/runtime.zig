@@ -1637,6 +1637,9 @@ pub const Runtime = struct {
             const presented_ns = metrics_mod.nowNs();
             self.metrics.printFirstFrame(presented_ns);
             self.metrics.markPresent(presented_ns);
+            if (self.gt) |*g| {
+                if (g.lastGpuUs()) |us| self.metrics.recordGpuUs(us);
+            }
         }
         return !skip_present;
     }
