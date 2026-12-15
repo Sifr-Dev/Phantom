@@ -16,8 +16,10 @@ const usage =
     \\                                     scaffold an app on the Phantom package
     \\  phantom build [ARGS…]                zig build ARGS
     \\  phantom run [ARGS…]                  zig build run -- ARGS
-    \\  phantom doctor                       check zig + Wayland + Vulkan + fonts
-    \\  phantom version                      print version
+    \\  phantom doctor [--json]            check zig + Wayland + Vulkan + fonts
+    \\  phantom version                    print version
+    \\  phantom --help, -h                 show this help
+    \\  phantom --version, -V              print version
     \\
     \\Docs: https://github.com/Sifr-Dev/Phantom
     \\
@@ -39,7 +41,7 @@ pub fn main(init: std.process.Init.Minimal) !void {
     } else if (std.mem.eql(u8, cmd, "run")) {
         std.process.exit(try runZig(args[2..], &.{ "build", "run", "--" }));
     } else if (std.mem.eql(u8, cmd, "doctor")) {
-        std.process.exit(try doctor.run(alloc));
+        std.process.exit(try doctor.run(alloc, args[2..]));
     } else if (std.mem.eql(u8, cmd, "version") or std.mem.eql(u8, cmd, "--version") or std.mem.eql(u8, cmd, "-V")) {
         std.debug.print("phantom {s} (zig >= 0.17.1)\n", .{version});
     } else {

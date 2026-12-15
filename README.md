@@ -5,7 +5,7 @@ A zero-dependency, Vulkan-native Linux application framework written from scratc
 <p>
   <a href="https://github.com/Sifr-Dev/Phantom/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Sifr-Dev/Phantom/actions/workflows/ci.yml/badge.svg"></a>
   <img alt="Zig 0.17.1" src="https://img.shields.io/badge/ZIG-0.17.1-ffb86b?logo=zig&logoColor=white">
-  <img alt="184 tests passed with the VT performance gate skipped" src="https://img.shields.io/badge/TESTS-184_passed_performance_gate_skipped-39c5cf">
+  <img alt="187 tests passed with the VT performance gate skipped" src="https://img.shields.io/badge/TESTS-187_passed_performance_gate_skipped-39c5cf">
   <img alt="License: MIT" src="https://img.shields.io/badge/LICENSE-MIT-2ea043">
   <img alt="Linux x86_64" src="https://img.shields.io/badge/LINUX-x86__64-58a6ff?logo=linux&logoColor=white">
 </p>
@@ -115,8 +115,8 @@ Run the test suite:
 PHANTOM_SKIP_PERF_GATE=1 zig build test
 ```
 
-On this host the suite reports **184 tests passed, 0 failed**, across 21 test
-executables and 43 build steps (`zig build test --summary all`).
+On this host the suite reports **187 tests passed, 0 failed**, across 22 test
+executables and 45 build steps (`zig build test --summary all`).
 `PHANTOM_SKIP_PERF_GATE` skips the
 machine-dependent VT throughput assertion, as CI does. Debug, ReleaseSafe and
 ReleaseFast builds all exit 0.
@@ -142,6 +142,19 @@ phantom doctor: is this machine ready for phantom apps?
   ✓ font found
 
 phantom doctor: OK. This machine can build and run phantom apps.
+```
+
+For scripts, `phantom doctor --json` prints the same checks as JSON on
+stdout (exit code unchanged: 0 when every hard check passes, 1 otherwise):
+
+```sh
+./zig-out/bin/phantom doctor --json
+```
+
+Output on this host:
+
+```
+{"ok":true,"hard_failures":0,"warnings":0,"checks":[{"status":"ok","message":"zig 0.17.1"},{"status":"ok","message":"wayland session (WAYLAND_DISPLAY=wayland-0, XDG_SESSION_TYPE=wayland)"},{"status":"ok","message":"libwayland-client"},{"status":"ok","message":"libxkbcommon"},{"status":"ok","message":"vulkan: 2 device(s), VK_KHR_wayland_surface present (WSI path; wl_shm fallback also available)"},{"status":"ok","message":"font found"}]}
 ```
 
 Scaffold an app against the checkout. The dependency source is explicit: the
