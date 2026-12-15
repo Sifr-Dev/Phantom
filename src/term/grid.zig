@@ -375,8 +375,11 @@ pub const Grid = struct {
     }
 
     pub fn setScrollRegion(self: *Grid, top: u32, bottom: u32) void {
-        self.scroll_top = if (top > 0) top - 1 else 0;
         self.scroll_bottom = if (bottom > 0) @min(bottom - 1, self.rows - 1) else self.rows - 1;
+        // Clamp the top into the region so out-of-range DECSTBM values
+        // cannot invert it (scroll_top > scroll_bottom).
+        const top0 = if (top > 0) top - 1 else 0;
+        self.scroll_top = @min(top0, self.scroll_bottom);
         self.cx = 0;
         self.cy = 0;
         self.pending_wrap = false;
@@ -457,7 +460,7 @@ pub const Grid = struct {
             self.kbd_stack[self.kbd_stack_len] = self.kbd_flags;
             self.kbd_stack_len += 1;
         } else {
-            std.mem.copyForwards(u8, self.kbd_stack[0 .. 31], self.kbd_stack[1..32]);
+            std.mem.copyForwards(u8, self.kbd_stack[0..31], self.kbd_stack[1..32]);
             self.kbd_stack[31] = self.kbd_flags;
         }
         self.kbd_flags = f;

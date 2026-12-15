@@ -5,7 +5,7 @@ A zero-dependency, Vulkan-native Linux application framework written from scratc
 <p>
   <a href="https://github.com/Sifr-Dev/Phantom/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Sifr-Dev/Phantom/actions/workflows/ci.yml/badge.svg"></a>
   <img alt="Zig 0.17.1" src="https://img.shields.io/badge/ZIG-0.17.1-ffb86b?logo=zig&logoColor=white">
-  <img alt="187 tests passed with the VT performance gate skipped" src="https://img.shields.io/badge/TESTS-187_passed_performance_gate_skipped-39c5cf">
+  <img alt="193 tests passed with the VT performance gate skipped" src="https://img.shields.io/badge/TESTS-193_passed_performance_gate_skipped-39c5cf">
   <img alt="License: MIT" src="https://img.shields.io/badge/LICENSE-MIT-2ea043">
   <img alt="Linux x86_64" src="https://img.shields.io/badge/LINUX-x86__64-58a6ff?logo=linux&logoColor=white">
 </p>
@@ -115,7 +115,7 @@ Run the test suite:
 PHANTOM_SKIP_PERF_GATE=1 zig build test
 ```
 
-On this host the suite reports **187 tests passed, 0 failed**, across 22 test
+On this host the suite reports **193 tests passed, 0 failed**, across 22 test
 executables and 45 build steps (`zig build test --summary all`).
 `PHANTOM_SKIP_PERF_GATE` skips the
 machine-dependent VT throughput assertion, as CI does. Debug, ReleaseSafe and

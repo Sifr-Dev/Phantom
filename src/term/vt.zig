@@ -38,7 +38,6 @@ pub const Parser = struct {
     pub var last_title: [256]u8 = undefined;
     pub var last_title_len: usize = 0;
 
-
     pub fn feed(self: *Parser, g: *Grid, bytes: []const u8) !void {
         for (bytes) |b| try self.byte(g, b);
     }
@@ -64,6 +63,14 @@ pub const Parser = struct {
     }
 
     fn ground(self: *Parser, g: *Grid, b: u8) ParserError!void {
+        // A pending multibyte sequence only continues on continuation
+        // bytes; anything else aborts it with a replacement char first,
+        // then the byte itself is processed normally below.
+        if (self.utf8_need != 0 and b & 0xC0 != 0x80) {
+            try g.putChar(0xFFFD);
+            self.utf8_need = 0;
+            self.utf8_len = 0;
+        }
         switch (b) {
             0x1B => self.state = .esc,
             0x0A, 0x0B, 0x0C => try g.newline(), // LF/VT/FF
@@ -83,7 +90,6 @@ pub const Parser = struct {
             },
         }
     }
-
 
     fn utf8(self: *Parser, g: *Grid, b: u8) ParserError!void {
         if (self.utf8_need == 0) {
@@ -133,7 +139,7 @@ pub const Parser = struct {
                 self.osc_len = 0;
                 self.osc_is_7501 = false;
             },
-            '(' , ')', '*', '+' => self.state = .charset,
+            '(', ')', '*', '+' => self.state = .charset,
             '7' => {
                 g.saveCursor();
                 self.state = .ground;
@@ -282,7 +288,7 @@ pub const Parser = struct {
                 const col = @max(1, self.param(1, 1));
                 g.moveCursor(@intCast(col - 1), @intCast(row - 1));
             },
-            'd' => g.cy = @intCast(@max(0, self.param(0, 1) - 1)), // VPA
+            'd' => g.cy = @min(g.rows - 1, @as(u32, @intCast(@max(0, self.param(0, 1) - 1)))), // VPA
             'J' => g.eraseInDisplay(@intCast(@max(0, self.csi_params[0]))),
             'K' => g.eraseInLine(@intCast(@max(0, self.csi_params[0]))),
             'L' => try g.insertLines(@intCast(@max(1, self.param(0, 1)))),
