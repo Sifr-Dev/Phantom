@@ -5,7 +5,7 @@ A zero-dependency, Vulkan-native Linux application framework written from scratc
 <p>
   <a href="https://github.com/Sifr-Dev/Phantom/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Sifr-Dev/Phantom/actions/workflows/ci.yml/badge.svg"></a>
   <img alt="Zig 0.17.1" src="https://img.shields.io/badge/ZIG-0.17.1-ffb86b?logo=zig&logoColor=white">
-  <img alt="193 tests passed with the VT performance gate skipped" src="https://img.shields.io/badge/TESTS-193_passed_performance_gate_skipped-39c5cf">
+  <img alt="208 tests passed with the VT performance gate skipped" src="https://img.shields.io/badge/TESTS-208_passed_performance_gate_skipped-39c5cf">
   <img alt="License: MIT" src="https://img.shields.io/badge/LICENSE-MIT-2ea043">
   <img alt="Linux x86_64" src="https://img.shields.io/badge/LINUX-x86__64-58a6ff?logo=linux&logoColor=white">
 </p>
@@ -115,8 +115,8 @@ Run the test suite:
 PHANTOM_SKIP_PERF_GATE=1 zig build test
 ```
 
-On this host the suite reports **193 tests passed, 0 failed**, across 22 test
-executables and 45 build steps (`zig build test --summary all`).
+On this host the suite reports **208 tests passed, 0 failed**, across 23 test
+executables and 47 build steps (`zig build test --summary all`).
 `PHANTOM_SKIP_PERF_GATE` skips the
 machine-dependent VT throughput assertion, as CI does. Debug, ReleaseSafe and
 ReleaseFast builds all exit 0.
@@ -249,24 +249,32 @@ frames per run).
 
 | app | spawn to first frame | frame p50 | frame p95 | frame p99 | CPU ms/frame | peak RSS | queue to present p50 | queue to present p95 |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| Phantom (Vulkan WSI) | 169.3 ms | 16.65 ms | 17.40 ms | 17.94 ms | 10.11 ms | 299.9 MB | 10.49 ms | 11.59 ms |
-| Phantom (wl_shm CPU) | 29.2 ms | 16.69 ms | 17.27 ms | 18.22 ms | 12.68 ms | 7.1 MB | 12.58 ms | 13.22 ms |
-| GTK4 4.24.2 | 239.0 ms | 16.67 ms | 16.80 ms | 18.21 ms | 32.15 ms | 478.5 MB | 9.38 ms | 10.06 ms |
-| Qt6 6.12.1 | 35.4 ms | 15.89 ms | 17.00 ms | 17.73 ms | 4.94 ms | 62.6 MB | 14.11 ms | 15.20 ms |
+| Phantom (Vulkan→shm fallback*) | 187.2 ms | 16.70 ms | 18.71 ms | 19.45 ms | 10.89 ms | 215.6 MB | 11.06 ms | 12.84 ms |
+| Phantom (wl_shm CPU) | 32.3 ms | 16.70 ms | 18.01 ms | 19.39 ms | 13.60 ms | 10.1 MB | 13.21 ms | 14.02 ms |
+| GTK4 4.24.2 | 262.8 ms | 16.67 ms | 18.15 ms | 19.03 ms | 29.10 ms | 383.0 MB | 8.87 ms | 9.82 ms |
+| Qt6 6.12.1 | 37.2 ms | 15.98 ms | 17.36 ms | 18.22 ms | 5.39 ms | 61.1 MB | 14.04 ms | 15.29 ms |
 
-Frame pacing is a tie because the compositor is the pacer. Phantom starts faster
-than GTK4 and slower than Qt6. Its CPU cost per frame is about twice Qt6 and
-about a third of GTK4. The Vulkan path's resident memory is dominated by the
-NVIDIA driver's per-client floor: the same scene without Vulkan peaks at 7.1 MB,
-while the Vulkan process peaks at 299.9 MB. GTK4's comparable process peaks
-higher at 478.5 MB, and Qt6 lower at 62.6 MB. The number is not presented as a
-win. Peak RSS moved by more than 50 percent between sessions on this host with
-the same binaries, and startup moved by about a fifth, so treat those rows as a
-snapshot of one session.
+\* Important environment caveat, verified on this host: under weston's
+headless backend the NVIDIA ICD reports `vkGetPhysicalDeviceSurfaceSupportKHR`
+= 0 on every queue family (C probe; = 1 under the desktop compositor), so the
+harness's Phantom row measures the Vulkan-render + `wl_shm` present fallback,
+not direct WSI presentation. Frame pacing ties at vsync. On the fallback path
+Phantom's CPU is still about twice Qt6's and about a third of GTK4's; the
+dominant remaining cost there is the 2.9 MB/frame GPU→shm readback copy, which
+WSI does not pay. At the start of this optimization pass the same harness
+measured Phantom fallback at 25.45 ms CPU / 36.73 ms frame p50; the final
+numbers above are after the SSBO mega-draw, frames-in-flight ring and CPU
+fast-path work (see `docs/BENCH.md` for phase breakdowns).
 
-`render_ms` is not a GPU timestamp. No GPU-time or present-path superiority
-claim is made. Definitions, raw JSON and caveats are in `docs/BENCH.md` and
-`docs/bench/`.
+True WSI was measured separately under a nested wayland-backend weston (same
+labels scene and protocol, three runs, medians): **CPU 0.72 ms/frame, GPU
+timestamp p50 45.8 µs** (timestampPeriod 1.0 ns; fallback-path GPU p50 is
+277 µs). Frame intervals there (~1.4 ms p50) are unthrottled mailbox pacing,
+so only CPU/frame is compared against Qt6's 5.39 ms headless-harness CPU —
+with both environments labeled, Phantom's WSI CPU cost beats Qt6's on this
+host. Peak RSS is dominated by the NVIDIA driver's per-client floor
+(215.6 MB with Vulkan, 10.1 MB without); fallback GPU timestamps and
+definitions are in `docs/BENCH.md` and `docs/bench/`.
 
 ## Ecosystem
 
