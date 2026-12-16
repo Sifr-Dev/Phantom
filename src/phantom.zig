@@ -27,4 +27,5 @@ pub const wayland = @import("os/linux/wayland/client.zig");
 pub const vulkan = @import("gpu/vulkan/device.zig");
 pub const gpu_frame = @import("gpu/vulkan/frame.zig");
 pub const gpu_text = @import("gpu/vulkan/text.zig");
+pub const gpu_backend = @import("gpu/backend.zig");
 pub const types = @import("core/types.zig");

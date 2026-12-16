@@ -89,6 +89,7 @@ pub const Ui = struct {
         text: struct { buf: [4096]u8 = undefined, len: usize = 0, cursor: usize = 0 },
         tabs: i32,
         menu: MenuState,
+        vlist: struct { scroll: f32 = 0, sel: i32 = -1 },
         none: void,
     };
 

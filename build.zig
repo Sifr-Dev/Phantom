@@ -158,6 +158,7 @@ pub fn build(b: *std.Build) void {
         .{ "src/term_shim.zig", "term_shim" },
         .{ "src/audio_shim.zig", "audio_shim" },
         .{ "src/gpu/vulkan/text.zig", "vulkan_text" },
+        .{ "src/gpu/backend.zig", "gpu_backend" },
         .{ "src/gpu_text_test.zig", "gpu_text_test" },
         .{ "tools/phantom/doctor.zig", "phantom_doctor" },
     };

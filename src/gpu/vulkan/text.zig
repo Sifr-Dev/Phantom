@@ -1057,10 +1057,32 @@ pub const GpuText = struct {
         }
     }
 
+    /// Copy primitives into a slot SSBO (Primitive-direct producers that
+    /// already built the flat GPU array; see RenderBackend). Callers must
+    /// have waited the slot fence first.
+    fn copyPrimitives(self: *GpuText, slot: usize, prims: []const Primitive) !usize {
+        if (prims.len > MAX_QUADS) return error.TooManyQuads;
+        const dst = self.ssbo_mapped[slot][0 .. prims.len * @sizeOf(Primitive)];
+        @memcpy(dst, std.mem.sliceAsBytes(prims));
+        return prims.len;
+    }
+
+    const FillFn = *const fn (ctx: *anyopaque, gt: *GpuText, slot: usize) anyerror!usize;
+
+    fn fillQuads(ctx: *anyopaque, gt: *GpuText, slot: usize) anyerror!usize {
+        const q: *const []const Quad = @ptrCast(@alignCast(ctx));
+        return gt.fillPrimitives(slot, q.*);
+    }
+
+    fn fillPrims(ctx: *anyopaque, gt: *GpuText, slot: usize) anyerror!usize {
+        const p: *const []const Primitive = @ptrCast(@alignCast(ctx));
+        return gt.copyPrimitives(slot, p.*);
+    }
+
     /// WSI path: acquire a swapchain image, render into it, present it.
     /// No readback, no wl_shm copy, no BARRIER-to-TRANSFER; the render pass's
     /// finalLayout is PRESENT_SRC_KHR.
-    pub fn renderPresent(self: *GpuText, vk: *Vulkan, dev: *const Device, quads: []const Quad, swap: *swapchain_mod.Swapchain) !void {
+    fn submitPresent(self: *GpuText, vk: *Vulkan, dev: *const Device, swap: *swapchain_mod.Swapchain, fill: FillFn, ctx: *anyopaque) !void {
         const dev_handle = dev.device;
         const slot = self.nextSlot();
         const cmd = self.cmd_ring[slot];
@@ -1072,7 +1094,7 @@ pub const GpuText = struct {
         self.readLastGpuUs(vk, dev, slot);
         if (vk.vkResetFences(dev_handle, 1, @ptrCast(fence)) != d.VK_SUCCESS)
             return error.ResetFenceFailed;
-        const n_prims = try self.fillPrimitives(slot, quads);
+        const n_prims = try fill(ctx, self, slot);
 
         const frame = swap.frame_index % swapchain_mod.VK_MAX_FRAMES_IN_FLIGHT;
 
@@ -1125,9 +1147,20 @@ pub const GpuText = struct {
         try swap.present(vk, dev, image_index);
     }
 
-    pub fn render(self: *GpuText, vk: *Vulkan, dev: *const Device, quads: []const Quad) !void {
+    /// WSI submission from CPU quads (the runtime's path).
+    pub fn renderPresent(self: *GpuText, vk: *Vulkan, dev: *const Device, quads: []const Quad, swap: *swapchain_mod.Swapchain) !void {
+        var q = quads;
+        try self.submitPresent(vk, dev, swap, &fillQuads, @ptrCast(&q));
+    }
+
+    /// WSI submission from a flat Primitive slice (RenderBackend path).
+    pub fn renderPresentPrimitives(self: *GpuText, vk: *Vulkan, dev: *const Device, prims: []const Primitive, swap: *swapchain_mod.Swapchain) !void {
+        var p = prims;
+        try self.submitPresent(vk, dev, swap, &fillPrims, @ptrCast(&p));
+    }
+
+    fn submitOffscreen(self: *GpuText, vk: *Vulkan, dev: *const Device, fill: FillFn, ctx: *anyopaque) !void {
         const dev_handle = dev.device;
-        if (quads.len > MAX_QUADS) return error.TooManyQuads;
         const slot = self.nextSlot();
         const cmd = self.cmd_ring[slot];
         const fence = &self.fence_ring[slot];
@@ -1138,7 +1171,7 @@ pub const GpuText = struct {
         self.readLastGpuUs(vk, dev, slot);
         if (vk.vkResetFences(dev_handle, 1, @ptrCast(fence)) != d.VK_SUCCESS)
             return error.ResetFenceFailed;
-        const n_prims = try self.fillPrimitives(slot, quads);
+        const n_prims = try fill(ctx, self, slot);
 
         const begin_info = d.VkCommandBufferBeginInfo{
             .sType = d.VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
@@ -1161,6 +1194,18 @@ pub const GpuText = struct {
         try self.submitAndWait(vk, dev, cmd, self.fence_ring[slot]);
         self.readLastGpuUs(vk, dev, slot);
         self.ring_index += 1;
+    }
+
+    /// Offscreen submission from CPU quads (tests / readback path).
+    pub fn render(self: *GpuText, vk: *Vulkan, dev: *const Device, quads: []const Quad) !void {
+        var q = quads;
+        try self.submitOffscreen(vk, dev, &fillQuads, @ptrCast(&q));
+    }
+
+    /// Offscreen submission from a flat Primitive slice (RenderBackend).
+    pub fn renderPrimitives(self: *GpuText, vk: *Vulkan, dev: *const Device, prims: []const Primitive) !void {
+        var p = prims;
+        try self.submitOffscreen(vk, dev, &fillPrims, @ptrCast(&p));
     }
 };
 
