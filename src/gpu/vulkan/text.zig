@@ -1,8 +1,14 @@
-//! GPU text pipeline: a second graphics pipeline that draws glyph quads from
-//! a vertex buffer, sampling a device-local R8 atlas texture (uploaded from
-//! the CPU atlas built by src/ui/text/atlas.zig). Same present path as
-//! frame.zig: render pass into an offscreen color attachment, then
-//! vkCmdCopyImageToBuffer into a host-visible buffer (BGRA == wl_shm ARGB8888).
+//! GPU text pipeline: a flat SSBO of per-frame `Primitive`s (one 96-byte
+//! primitive per glyph/rect/SDF quad) drawn with a single instanced draw
+//! (`vkCmdDraw(cmd, 6, primitive_count, 0, 0)`); the vertex shader generates
+//! quad corners from `gl_VertexIndex`/`gl_InstanceIndex` and the fragment
+//! shader discards outside each primitive's clip rect. Frames pipeline
+//! through a `VK_MAX_FRAMES_IN_FLIGHT` ring of SSBOs, command buffers and
+//! fences (wait-before-write per slot) and sample a device-local R8 atlas
+//! texture (uploaded from the CPU atlas built by src/ui/text/atlas.zig).
+//! Same present path as frame.zig: render pass into an offscreen color
+//! attachment, then vkCmdCopyImageToBuffer into a host-visible buffer
+//! (BGRA == wl_shm ARGB8888).
 const std = @import("std");
 const d = @import("device.zig");
 const shader = @import("shader.zig");
@@ -27,13 +33,21 @@ pub const Quad = struct {
     aux2: [4]f32 = .{ 0, 0, 0, 0 },
 };
 
-const Vertex = extern struct {
-    pos: [2]f32, // 0
-    uv: [2]f32, // 8
-    color: [4]f32, // 16
-    aux1: [4]f32, // 32  SDF rect: (center.xy, half-size.xy)
-    aux2: [4]f32, // 48  SDF rect: (radius, blur, shadow_alpha, drop_y)
+/// Flat GPU primitive uploaded to the per-frame SSBO (std430 in the shader:
+/// six vec4s = 96 bytes, 16-byte aligned). One primitive replaces six
+/// 64-byte vertices (384 bytes/quad). `clip` is (x0, y0, x1, y1) in device
+/// pixels, enforced per-fragment in text.frag.
+pub const Primitive = extern struct {
+    rect: [4]f32, // x, y, w, h
+    uv: [4]f32, // u0, v0, u1, v1
+    color: [4]f32,
+    aux1: [4]f32, // SDF rect: (center.xy, half-size.xy)
+    aux2: [4]f32, // SDF rect: (radius, blur, shadow_alpha, drop_y)
+    clip: [4]f32, // x0, y0, x1, y1
 };
+
+/// Frames-in-flight ring size (matches the swapchain semaphore ring).
+pub const FRAMES_IN_FLIGHT: usize = swapchain_mod.VK_MAX_FRAMES_IN_FLIGHT;
 
 /// Must match layout(push_constant) in text.vert / text.frag.
 pub const PushConstants = extern struct {
@@ -65,7 +79,9 @@ pub const GpuText = struct {
 
     desc_layout: d.VkDescriptorSetLayout = undefined,
     desc_pool: d.VkDescriptorPool = undefined,
-    desc_set: d.VkDescriptorSet = undefined,
+    /// One descriptor set per ring slot (binding 0 = atlas sampler,
+    /// binding 1 = that slot's primitive SSBO).
+    desc_sets: [FRAMES_IN_FLIGHT]d.VkDescriptorSet = undefined,
 
     vert_module: d.VkShaderModule = undefined,
     frag_module: d.VkShaderModule = undefined,
@@ -74,34 +90,42 @@ pub const GpuText = struct {
     pipeline_layout: d.VkPipelineLayout = undefined,
     pipeline: d.VkPipeline = undefined,
 
-    vb: d.VkBuffer = undefined,
-    vb_mem: d.VkDeviceMemory = undefined,
-    vb_mapped: [*]u8 = undefined,
-
     pool: d.VkCommandPool = undefined,
-    cmd: d.VkCommandBuffer = undefined,
-    fence: d.VkFence = undefined,
+    /// Per-frame-in-flight ring state. A slot's SSBO, command buffer and
+    /// staging buffer are only touched after that slot's fence has been
+    /// waited on (see render/renderPresent).
+    cmd_ring: [FRAMES_IN_FLIGHT]d.VkCommandBuffer = undefined,
+    fence_ring: [FRAMES_IN_FLIGHT]d.VkFence = undefined,
+    ssbo: [FRAMES_IN_FLIGHT]d.VkBuffer = undefined,
+    ssbo_mem: [FRAMES_IN_FLIGHT]d.VkDeviceMemory = undefined,
+    ssbo_mapped: [FRAMES_IN_FLIGHT][*]u8 = undefined,
+    /// Monotone submission counter; slot = ring_index % FRAMES_IN_FLIGHT.
+    ring_index: u32 = 0,
 
     /// PHANTOM_DUMP_FRAME cached once at init (no per-frame getenv).
     dump_frame: bool = false,
-    /// Persistent atlas staging buffer; refilled only after the fence for
-    /// the submission that last read it has been waited on.
-    atlas_stage: d.VkBuffer = undefined,
-    atlas_stage_mem: d.VkDeviceMemory = undefined,
-    atlas_stage_mapped: [*]u8 = undefined,
+    /// Persistent per-slot atlas staging buffers; a slot's staging is
+    /// refilled only after that slot's fence has been waited on.
+    atlas_stage: [FRAMES_IN_FLIGHT]d.VkBuffer = undefined,
+    atlas_stage_mem: [FRAMES_IN_FLIGHT]d.VkDeviceMemory = undefined,
+    atlas_stage_mapped: [FRAMES_IN_FLIGHT][*]u8 = undefined,
     /// Layout last recorded for atlas_image (UNDEFINED until first upload).
     atlas_layout: u32 = d.VK_IMAGE_LAYOUT_UNDEFINED,
-    /// Timestamp query pool (2 queries), created only when the driver
-    /// reports a non-zero timestampPeriod. Null = timestamps unsupported.
-    query_pool: ?d.VkQueryPool = null,
+    /// Queued in-frame atlas upload (rows [atlas_pending_y0, y1)).
+    atlas_pending: bool = false,
+    atlas_pending_y0: u32 = 0,
+    atlas_pending_y1: u32 = 0,
+    /// Timestamp query pools (2 queries each), created only when the
+    /// driver reports a non-zero timestampPeriod. Null = unsupported.
+    query_pools: [FRAMES_IN_FLIGHT]?d.VkQueryPool = .{ null, null },
     timestamp_period_ns: f32 = 0,
     /// GPU time of the last completed frame in microseconds, if measured.
     last_gpu_us: ?f64 = null,
-    /// True between writing a timestamp pair into a submitted batch and
-    /// reading it back after that batch's fence. Results are only read
-    /// while pending: reading never-written queries is invalid (and with
-    /// VK_QUERY_RESULT_WAIT_BIT it can block/spin on some drivers).
-    timestamps_pending: bool = false,
+    /// Per-slot: true between writing a timestamp pair into a submitted
+    /// batch and reading it back after that batch's fence. Results are
+    /// only read while pending: reading never-written queries is invalid
+    /// (and with VK_QUERY_RESULT_WAIT_BIT it can block/spin somewhere).
+    timestamps_pending: [FRAMES_IN_FLIGHT]bool = .{ false, false },
 
     /// GPU microseconds of the most recent completed frame, when the
     /// driver reported a valid timestampPeriod and queries succeeded.
@@ -394,64 +418,107 @@ pub const GpuText = struct {
         if (vk.vkCreateSampler(dev_handle, &sampler_info, null, &self.sampler) != d.VK_SUCCESS)
             return error.CreateSamplerFailed;
 
-        // Descriptor set: binding 0 = combined image sampler (atlas).
-        const binding = d.VkDescriptorSetLayoutBinding{
-            .binding = 0,
-            .descriptorType = d.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-            .descriptorCount = 1,
-            .stageFlags = d.VK_SHADER_STAGE_FRAGMENT_BIT,
-            .pImmutableSamplers = null,
+        // Per-slot primitive SSBOs (host-visible, one 96-byte Primitive per
+        // quad) for the frames-in-flight ring.
+        for (0..FRAMES_IN_FLIGHT) |slot| {
+            const sb = try makeHostBuffer(vk, dev, MAX_QUADS * @sizeOf(Primitive), d.VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+            self.ssbo[slot] = sb[0];
+            self.ssbo_mem[slot] = sb[1];
+            self.ssbo_mapped[slot] = sb[2];
+        }
+
+        // Descriptor sets: binding 0 = combined image sampler (atlas,
+        // fragment), binding 1 = storage buffer (primitives, vertex).
+        // One set per ring slot so each slot's SSBO is bound by its frame.
+        const bindings = [_]d.VkDescriptorSetLayoutBinding{
+            .{
+                .binding = 0,
+                .descriptorType = d.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                .descriptorCount = 1,
+                .stageFlags = d.VK_SHADER_STAGE_FRAGMENT_BIT,
+                .pImmutableSamplers = null,
+            },
+            .{
+                .binding = 1,
+                .descriptorType = d.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                .descriptorCount = 1,
+                .stageFlags = d.VK_SHADER_STAGE_VERTEX_BIT,
+                .pImmutableSamplers = null,
+            },
         };
         const dl_info = d.VkDescriptorSetLayoutCreateInfo{
             .sType = d.VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
             .pNext = null,
             .flags = 0,
-            .bindingCount = 1,
-            .pBindings = @ptrCast(&binding),
+            .bindingCount = 2,
+            .pBindings = @ptrCast(&bindings),
         };
         if (vk.vkCreateDescriptorSetLayout(dev_handle, &dl_info, null, &self.desc_layout) != d.VK_SUCCESS)
             return error.CreateDescriptorSetLayoutFailed;
-        const pool_size = d.VkDescriptorPoolSize{
-            .type = d.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-            .descriptorCount = 1,
+        const pool_sizes = [_]d.VkDescriptorPoolSize{
+            .{ .type = d.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .descriptorCount = FRAMES_IN_FLIGHT },
+            .{ .type = d.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .descriptorCount = FRAMES_IN_FLIGHT },
         };
         const dp_info = d.VkDescriptorPoolCreateInfo{
             .sType = d.VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
             .pNext = null,
             .flags = 0,
-            .maxSets = 1,
-            .poolSizeCount = 1,
-            .pPoolSizes = @ptrCast(&pool_size),
+            .maxSets = FRAMES_IN_FLIGHT,
+            .poolSizeCount = 2,
+            .pPoolSizes = @ptrCast(&pool_sizes),
         };
         if (vk.vkCreateDescriptorPool(dev_handle, &dp_info, null, &self.desc_pool) != d.VK_SUCCESS)
             return error.CreateDescriptorPoolFailed;
+        var set_layouts: [FRAMES_IN_FLIGHT]d.VkDescriptorSetLayout = undefined;
+        for (0..FRAMES_IN_FLIGHT) |slot| set_layouts[slot] = self.desc_layout;
         const ds_info = d.VkDescriptorSetAllocateInfo{
             .sType = d.VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
             .pNext = null,
             .descriptorPool = self.desc_pool,
-            .descriptorSetCount = 1,
-            .pSetLayouts = @ptrCast(&self.desc_layout),
+            .descriptorSetCount = FRAMES_IN_FLIGHT,
+            .pSetLayouts = @ptrCast(&set_layouts),
         };
-        if (vk.vkAllocateDescriptorSets(dev_handle, &ds_info, &self.desc_set) != d.VK_SUCCESS)
+        if (vk.vkAllocateDescriptorSets(dev_handle, &ds_info, @ptrCast(&self.desc_sets)) != d.VK_SUCCESS)
             return error.AllocateDescriptorSetsFailed;
         const img_info = d.VkDescriptorImageInfo{
             .sampler = self.sampler,
             .imageView = self.atlas_view,
             .imageLayout = d.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
         };
-        const write = d.VkWriteDescriptorSet{
-            .sType = d.VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-            .pNext = null,
-            .dstSet = self.desc_set,
-            .dstBinding = 0,
-            .dstArrayElement = 0,
-            .descriptorCount = 1,
-            .descriptorType = d.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-            .pImageInfo = @ptrCast(&img_info),
-            .pBufferInfo = null,
-            .pTexelBufferView = null,
-        };
-        vk.vkUpdateDescriptorSets(dev_handle, 1, @ptrCast(&write), 0, null);
+        for (0..FRAMES_IN_FLIGHT) |slot| {
+            const buf_info = d.VkDescriptorBufferInfo{
+                .buffer = self.ssbo[slot],
+                .offset = 0,
+                .range = MAX_QUADS * @sizeOf(Primitive),
+            };
+            const writes = [_]d.VkWriteDescriptorSet{
+                .{
+                    .sType = d.VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                    .pNext = null,
+                    .dstSet = self.desc_sets[slot],
+                    .dstBinding = 0,
+                    .dstArrayElement = 0,
+                    .descriptorCount = 1,
+                    .descriptorType = d.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                    .pImageInfo = @ptrCast(&img_info),
+                    .pBufferInfo = null,
+                    .pTexelBufferView = null,
+                },
+                .{
+                    .sType = d.VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                    .pNext = null,
+                    .dstSet = self.desc_sets[slot],
+                    .dstBinding = 1,
+                    .dstArrayElement = 0,
+                    .descriptorCount = 1,
+                    .descriptorType = d.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                    .pImageInfo = null,
+                    .pBufferInfo = @ptrCast(&buf_info),
+                    .pTexelBufferView = null,
+                },
+            };
+            vk.vkUpdateDescriptorSets(dev_handle, 2, @ptrCast(&writes), 0, null);
+        }
 
         // Render pass + framebuffer (same shape as frame.zig).
         self.render_pass = try makeRenderPass(vk, dev);
@@ -489,13 +556,8 @@ pub const GpuText = struct {
         if (vk.vkCreatePipelineLayout(dev_handle, &pl_info, null, &self.pipeline_layout) != d.VK_SUCCESS)
             return error.CreatePipelineLayoutFailed;
 
-        // Vertex buffer (host visible): 6 vertices per quad.
-        const vb = try makeHostBuffer(vk, dev, MAX_QUADS * 6 * @sizeOf(Vertex), d.VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
-        self.vb = vb[0];
-        self.vb_mem = vb[1];
-        self.vb_mapped = vb[2];
-
-        // Graphics pipeline with vertex input.
+        // Graphics pipeline with NO vertex inputs: primitives come from
+        // the SSBO (binding 1) and corners from gl_VertexIndex.
         const stages = [_]d.VkPipelineShaderStageCreateInfo{
             .{
                 .sType = d.VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
@@ -516,26 +578,14 @@ pub const GpuText = struct {
                 .pSpecializationInfo = null,
             },
         };
-        const vb_binding = d.VkPipelineVertexInputBindingDescription{
-            .binding = 0,
-            .stride = @sizeOf(Vertex),
-            .inputRate = d.VK_VERTEX_INPUT_RATE_VERTEX,
-        };
-        const vb_attrs = [_]d.VkPipelineVertexInputAttributeDescription{
-            .{ .location = 0, .binding = 0, .format = d.VK_FORMAT_R32G32_SFLOAT, .offset = 0 },
-            .{ .location = 1, .binding = 0, .format = d.VK_FORMAT_R32G32_SFLOAT, .offset = 8 },
-            .{ .location = 2, .binding = 0, .format = d.VK_FORMAT_R32G32B32A32_SFLOAT, .offset = 16 },
-            .{ .location = 3, .binding = 0, .format = d.VK_FORMAT_R32G32B32A32_SFLOAT, .offset = 32 },
-            .{ .location = 4, .binding = 0, .format = d.VK_FORMAT_R32G32B32A32_SFLOAT, .offset = 48 },
-        };
         const vi = d.VkPipelineVertexInputStateCreateInfo{
             .sType = d.VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
             .pNext = null,
             .flags = 0,
-            .vertexBindingDescriptionCount = 1,
-            .pVertexBindingDescriptions = @ptrCast(&vb_binding),
-            .vertexAttributeDescriptionCount = 5,
-            .pVertexAttributeDescriptions = @ptrCast(&vb_attrs),
+            .vertexBindingDescriptionCount = 0,
+            .pVertexBindingDescriptions = null,
+            .vertexAttributeDescriptionCount = 0,
+            .pVertexAttributeDescriptions = null,
         };
         const ia = d.VkPipelineInputAssemblyStateCreateInfo{
             .sType = d.VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
@@ -625,7 +675,7 @@ pub const GpuText = struct {
         if (vk.vkCreateGraphicsPipelines(dev_handle, null, 1, &gp_info, null, &self.pipeline) != d.VK_SUCCESS)
             return error.CreateGraphicsPipelineFailed;
 
-        // Command pool + buffer + fence.
+        // Command pool + per-slot command buffers + fences (ring).
         const pool_info = d.VkCommandPoolCreateInfo{
             .sType = d.VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
             .pNext = null,
@@ -639,23 +689,27 @@ pub const GpuText = struct {
             .pNext = null,
             .commandPool = self.pool,
             .level = d.VK_COMMAND_BUFFER_LEVEL_PRIMARY,
-            .commandBufferCount = 1,
+            .commandBufferCount = FRAMES_IN_FLIGHT,
         };
-        if (vk.vkAllocateCommandBuffers(dev_handle, &cmd_alloc, &self.cmd) != d.VK_SUCCESS)
+        if (vk.vkAllocateCommandBuffers(dev_handle, &cmd_alloc, @ptrCast(&self.cmd_ring)) != d.VK_SUCCESS)
             return error.AllocateCommandBuffersFailed;
         const fence_info = d.VkFenceCreateInfo{
             .sType = d.VK_STRUCTURE_TYPE_FENCE_CREATE_INFO,
             .pNext = null,
             .flags = d.VK_FENCE_CREATE_SIGNALED_BIT,
         };
-        if (vk.vkCreateFence(dev_handle, &fence_info, null, &self.fence) != d.VK_SUCCESS)
-            return error.CreateFenceFailed;
+        for (0..FRAMES_IN_FLIGHT) |slot| {
+            if (vk.vkCreateFence(dev_handle, &fence_info, null, &self.fence_ring[slot]) != d.VK_SUCCESS)
+                return error.CreateFenceFailed;
+        }
 
-        // Persistent atlas staging (reused across uploads; see uploadAtlas).
-        const astage = try makeHostBuffer(vk, dev, @as(u64, atlas_w) * atlas_h, d.VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
-        self.atlas_stage = astage[0];
-        self.atlas_stage_mem = astage[1];
-        self.atlas_stage_mapped = astage[2];
+        // Persistent per-slot atlas staging (reused; see queueAtlasUpload).
+        for (0..FRAMES_IN_FLIGHT) |slot| {
+            const astage = try makeHostBuffer(vk, dev, @as(u64, atlas_w) * atlas_h, d.VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+            self.atlas_stage[slot] = astage[0];
+            self.atlas_stage_mem[slot] = astage[1];
+            self.atlas_stage_mapped[slot] = astage[2];
+        }
 
         self.dump_frame = std.c.getenv("PHANTOM_DUMP_FRAME") != null;
 
@@ -673,10 +727,12 @@ pub const GpuText = struct {
                 .queryType = d.VK_QUERY_TYPE_TIMESTAMP,
                 .queryCount = 2,
             };
-            var qp: d.VkQueryPool = undefined;
-            if (vk.vkCreateQueryPool(dev_handle, &qp_info, null, &qp) == d.VK_SUCCESS) {
-                self.query_pool = qp;
-                self.timestamp_period_ns = period;
+            self.timestamp_period_ns = period;
+            for (0..FRAMES_IN_FLIGHT) |slot| {
+                var qp: d.VkQueryPool = undefined;
+                if (vk.vkCreateQueryPool(dev_handle, &qp_info, null, &qp) == d.VK_SUCCESS) {
+                    self.query_pools[slot] = qp;
+                }
             }
         }
 
@@ -687,10 +743,14 @@ pub const GpuText = struct {
     /// Used on resize and on the final teardown path.
     pub fn deinitSoft(self: *GpuText, vk: *Vulkan, dev: *const Device) void {
         const h = dev.device;
-        if (self.query_pool) |qp| vk.vkDestroyQueryPool(h, qp, null);
-        vk.vkDestroyBuffer(h, self.atlas_stage, null);
-        vk.vkFreeMemory(h, self.atlas_stage_mem, null);
-        vk.vkDestroyFence(h, self.fence, null);
+        for (0..FRAMES_IN_FLIGHT) |slot| {
+            if (self.query_pools[slot]) |qp| vk.vkDestroyQueryPool(h, qp, null);
+            vk.vkDestroyBuffer(h, self.atlas_stage[slot], null);
+            vk.vkFreeMemory(h, self.atlas_stage_mem[slot], null);
+            vk.vkDestroyFence(h, self.fence_ring[slot], null);
+            vk.vkDestroyBuffer(h, self.ssbo[slot], null);
+            vk.vkFreeMemory(h, self.ssbo_mem[slot], null);
+        }
         vk.vkDestroyCommandPool(h, self.pool, null);
         vk.vkDestroyPipeline(h, self.pipeline, null);
         vk.vkDestroyPipelineLayout(h, self.pipeline_layout, null);
@@ -704,8 +764,6 @@ pub const GpuText = struct {
         vk.vkDestroyImageView(h, self.atlas_view, null);
         vk.vkDestroyImage(h, self.atlas_image, null);
         vk.vkFreeMemory(h, self.atlas_mem, null);
-        vk.vkDestroyBuffer(h, self.vb, null);
-        vk.vkFreeMemory(h, self.vb_mem, null);
         vk.vkDestroyImageView(h, self.image_view, null);
         vk.vkDestroyImage(h, self.image, null);
         vk.vkFreeMemory(h, self.image_mem, null);
@@ -719,8 +777,10 @@ pub const GpuText = struct {
         return self.mapped[0..len];
     }
 
-    fn submitAndWait(self: *GpuText, vk: *Vulkan, dev: *const Device) !void {
+    fn submitAndWait(self: *GpuText, vk: *Vulkan, dev: *const Device, cmd: d.VkCommandBuffer, fence: d.VkFence) !void {
+        _ = self;
         const dev_handle = dev.device;
+        const cmds = [_]d.VkCommandBuffer{cmd};
         const submit_info = d.VkSubmitInfo{
             .sType = d.VK_STRUCTURE_TYPE_SUBMIT_INFO,
             .pNext = null,
@@ -728,26 +788,26 @@ pub const GpuText = struct {
             .pWaitSemaphores = null,
             .pWaitDstStageMask = null,
             .commandBufferCount = 1,
-            .pCommandBuffers = @ptrCast(&self.cmd),
+            .pCommandBuffers = @ptrCast(&cmds),
             .signalSemaphoreCount = 0,
             .pSignalSemaphores = null,
         };
-        if (vk.vkQueueSubmit(dev.queue, 1, &submit_info, self.fence) != d.VK_SUCCESS)
+        if (vk.vkQueueSubmit(dev.queue, 1, &submit_info, fence) != d.VK_SUCCESS)
             return error.QueueSubmitFailed;
-        if (vk.vkWaitForFences(dev_handle, 1, @ptrCast(&self.fence), d.VK_TRUE, std.math.maxInt(u64)) != d.VK_SUCCESS)
+        if (vk.vkWaitForFences(dev_handle, 1, @ptrCast(&fence), d.VK_TRUE, std.math.maxInt(u64)) != d.VK_SUCCESS)
             return error.WaitFenceFailed;
     }
 
-    fn readLastGpuUs(self: *GpuText, vk: *Vulkan, dev: *const Device) void {
-        const qp = self.query_pool orelse return;
+    fn readLastGpuUs(self: *GpuText, vk: *Vulkan, dev: *const Device, slot: usize) void {
+        const qp = self.query_pools[slot] orelse return;
         if (self.timestamp_period_ns <= 0) return;
-        if (!self.timestamps_pending) return;
-        // Callers invoke this only after waiting the fence of the batch
-        // that wrote the pair, so results are available without WAIT_BIT.
+        if (!self.timestamps_pending[slot]) return;
+        // Callers invoke this only after waiting the slot fence of the
+        // batch that wrote the pair, so results are available (no WAIT).
         var ticks: [2]u64 = .{ 0, 0 };
         const rc = vk.vkGetQueryPoolResults(dev.device, qp, 0, 2, @sizeOf([2]u64), @ptrCast(&ticks), @sizeOf(u64), d.VK_QUERY_RESULT_64_BIT);
         if (rc != d.VK_SUCCESS) return;
-        self.timestamps_pending = false;
+        self.timestamps_pending[slot] = false;
         if (ticks[1] < ticks[0]) return;
         self.last_gpu_us = @as(f64, @floatFromInt(ticks[1] - ticks[0])) * @as(f64, self.timestamp_period_ns) / 1000.0;
     }
@@ -755,38 +815,56 @@ pub const GpuText = struct {
     /// Record the query reset inside the current command buffer (must be
     /// called after vkBeginCommandBuffer). The in-command form is used
     /// because lavapipe's host vkResetQueryPool dispatch is null.
-    fn resetTimestamps(self: *GpuText, vk: *Vulkan) void {
-        if (self.query_pool) |qp| vk.vkCmdResetQueryPool(self.cmd, qp, 0, 2);
+    fn resetTimestamps(self: *GpuText, vk: *Vulkan, cmd: d.VkCommandBuffer, slot: usize) void {
+        if (self.query_pools[slot]) |qp| vk.vkCmdResetQueryPool(cmd, qp, 0, 2);
     }
 
-    fn writeTimestamp(self: *GpuText, vk: *Vulkan, index: u32, stage: u32) void {
-        const qp = self.query_pool orelse return;
-        vk.vkCmdWriteTimestamp(self.cmd, stage, qp, index);
+    fn writeTimestamp(self: *GpuText, vk: *Vulkan, cmd: d.VkCommandBuffer, slot: usize, index: u32, stage: u32) void {
+        const qp = self.query_pools[slot] orelse return;
+        vk.vkCmdWriteTimestamp(cmd, stage, qp, index);
     }
 
-    /// Upload the CPU atlas (R8, atlas_w*atlas_h bytes) into the device-local
-    /// texture and transition it to SHADER_READ_ONLY_OPTIMAL. Uses the
-    /// persistent staging buffer: the fence is waited on BEFORE the staging
-    /// memory is refilled, so a previous upload still being read by the GPU
-    /// can never be overwritten. Re-uploads transition from the layout last
-    /// recorded in `atlas_layout` instead of assuming UNDEFINED.
-    pub fn uploadAtlas(self: *GpuText, vk: *Vulkan, dev: *const Device, data: []const u8) !void {
+    /// Ring slot the next submitted frame will use.
+    fn nextSlot(self: *const GpuText) usize {
+        return @intCast(self.ring_index % FRAMES_IN_FLIGHT);
+    }
+
+    /// Queue an atlas upload to be recorded at the start of the next
+    /// frame's command buffer (before the render pass) — no separate
+    /// submitAndWait stall. Only rows [y0, y1) are copied (dirty region);
+    /// y1 <= y0 means the full atlas. The rows are staged into the next
+    /// ring slot's persistent staging buffer after that slot's fence is
+    /// waited, so an in-flight frame using the same slot can never be
+    /// overwritten. Repeated queues before a frame coalesce (union).
+    pub fn queueAtlasUpload(self: *GpuText, vk: *Vulkan, dev: *const Device, data: []const u8, y0_in: u32, y1_in: u32) !void {
         const dev_handle = dev.device;
         std.debug.assert(data.len == @as(usize, self.atlas_w) * self.atlas_h);
-        if (vk.vkWaitForFences(dev_handle, 1, @ptrCast(&self.fence), d.VK_TRUE, std.math.maxInt(u64)) != d.VK_SUCCESS)
+        const slot = self.nextSlot();
+        if (vk.vkWaitForFences(dev_handle, 1, @ptrCast(&self.fence_ring[slot]), d.VK_TRUE, std.math.maxInt(u64)) != d.VK_SUCCESS)
             return error.WaitFenceFailed;
-        if (vk.vkResetFences(dev_handle, 1, @ptrCast(&self.fence)) != d.VK_SUCCESS)
-            return error.ResetFenceFailed;
-        @memcpy(self.atlas_stage_mapped[0..data.len], data);
-        const stage_buf = self.atlas_stage;
-        const begin_info = d.VkCommandBufferBeginInfo{
-            .sType = d.VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
-            .pNext = null,
-            .flags = d.VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,
-            .pInheritanceInfo = null,
-        };
-        if (vk.vkBeginCommandBuffer(self.cmd, &begin_info) != d.VK_SUCCESS)
-            return error.BeginCommandBufferFailed;
+        var y0 = y0_in;
+        var y1 = y1_in;
+        if (y1 <= y0 or y1 > self.atlas_h) {
+            y0 = 0;
+            y1 = self.atlas_h;
+        }
+        if (self.atlas_pending) {
+            y0 = @min(y0, self.atlas_pending_y0);
+            y1 = @max(y1, self.atlas_pending_y1);
+        }
+        const w: usize = self.atlas_w;
+        @memcpy(self.atlas_stage_mapped[slot][@as(usize, y0) * w .. @as(usize, y1) * w], data[@as(usize, y0) * w .. @as(usize, y1) * w]);
+        self.atlas_pending = true;
+        self.atlas_pending_y0 = y0;
+        self.atlas_pending_y1 = y1;
+    }
+
+    /// Record the queued atlas upload (barriers + dirty-region
+    /// vkCmdCopyBufferToImage) into `cmd` before the render pass.
+    fn recordAtlasUpload(self: *GpuText, vk: *Vulkan, cmd: d.VkCommandBuffer, slot: usize) void {
+        if (!self.atlas_pending) return;
+        const y0 = self.atlas_pending_y0;
+        const y1 = self.atlas_pending_y1;
         const subrange = d.VkImageSubresourceRange{
             .aspectMask = d.VK_IMAGE_ASPECT_COLOR_BIT,
             .baseMipLevel = 0,
@@ -813,21 +891,22 @@ pub const GpuText = struct {
             d.VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT
         else
             d.VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
-        vk.vkCmdPipelineBarrier(self.cmd, b1_src_stage, d.VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, null, 0, null, 1, @ptrCast(&b1));
+        vk.vkCmdPipelineBarrier(cmd, b1_src_stage, d.VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, null, 0, null, 1, @ptrCast(&b1));
+        const region_h = y1 - y0;
         const copy = d.VkBufferImageCopy{
-            .bufferOffset = 0,
-            .bufferRowLength = 0,
-            .bufferImageHeight = 0,
+            .bufferOffset = @as(u64, y0) * self.atlas_w,
+            .bufferRowLength = self.atlas_w,
+            .bufferImageHeight = region_h,
             .imageSubresource = .{
                 .aspectMask = d.VK_IMAGE_ASPECT_COLOR_BIT,
                 .mipLevel = 0,
                 .baseArrayLayer = 0,
                 .layerCount = 1,
             },
-            .imageOffset = .{ .x = 0, .y = 0, .z = 0 },
-            .imageExtent = .{ .width = self.atlas_w, .height = self.atlas_h, .depth = 1 },
+            .imageOffset = .{ .x = 0, .y = @intCast(y0), .z = 0 },
+            .imageExtent = .{ .width = self.atlas_w, .height = region_h, .depth = 1 },
         };
-        vk.vkCmdCopyBufferToImage(self.cmd, stage_buf, self.atlas_image, d.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, @ptrCast(&copy));
+        vk.vkCmdCopyBufferToImage(cmd, self.atlas_stage[slot], self.atlas_image, d.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, @ptrCast(&copy));
         const b2 = d.VkImageMemoryBarrier{
             .sType = d.VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
             .pNext = null,
@@ -840,37 +919,46 @@ pub const GpuText = struct {
             .image = self.atlas_image,
             .subresourceRange = subrange,
         };
-        vk.vkCmdPipelineBarrier(self.cmd, d.VK_PIPELINE_STAGE_TRANSFER_BIT, d.VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, null, 0, null, 1, @ptrCast(&b2));
-        if (vk.vkEndCommandBuffer(self.cmd) != d.VK_SUCCESS)
-            return error.EndCommandBufferFailed;
+        vk.vkCmdPipelineBarrier(cmd, d.VK_PIPELINE_STAGE_TRANSFER_BIT, d.VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, null, 0, null, 1, @ptrCast(&b2));
         self.atlas_layout = d.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-        try submitAndWait(self, vk, dev);
+        self.atlas_pending = false;
     }
 
-    /// Render glyph quads and copy the frame to the host buffer.
-    fn fillVertices(self: *GpuText, quads: []const Quad) !usize {
+    /// Compatibility wrapper: queue a full-atlas upload for the next frame.
+    pub fn uploadAtlas(self: *GpuText, vk: *Vulkan, dev: *const Device, data: []const u8) !void {
+        try self.queueAtlasUpload(vk, dev, data, 0, 0);
+    }
+
+    /// Write one Primitive per quad into the slot SSBO. Callers must have
+    /// waited the slot fence first (the GPU may still read the SSBO).
+    /// Returns the primitive count (instances for the single draw).
+    fn fillPrimitives(self: *GpuText, slot: usize, quads: []const Quad) !usize {
         if (quads.len > MAX_QUADS) return error.TooManyQuads;
-        const verts = @as([*]Vertex, @ptrCast(@alignCast(self.vb_mapped)))[0 .. quads.len * 6];
+        const prims = @as([*]Primitive, @ptrCast(@alignCast(self.ssbo_mapped[slot])))[0..quads.len];
+        const fw: f32 = @floatFromInt(self.width);
+        const fh: f32 = @floatFromInt(self.height);
         for (quads, 0..) |q, i| {
-            const x1 = q.x + q.w;
-            const y1 = q.y + q.h;
-            const quad_verts = [6]Vertex{
-                .{ .pos = .{ q.x, q.y }, .uv = .{ q.u0, q.v0 }, .color = q.color, .aux1 = q.aux1, .aux2 = q.aux2 },
-                .{ .pos = .{ x1, q.y }, .uv = .{ q.u1, q.v0 }, .color = q.color, .aux1 = q.aux1, .aux2 = q.aux2 },
-                .{ .pos = .{ x1, y1 }, .uv = .{ q.u1, q.v1 }, .color = q.color, .aux1 = q.aux1, .aux2 = q.aux2 },
-                .{ .pos = .{ q.x, q.y }, .uv = .{ q.u0, q.v0 }, .color = q.color, .aux1 = q.aux1, .aux2 = q.aux2 },
-                .{ .pos = .{ x1, y1 }, .uv = .{ q.u1, q.v1 }, .color = q.color, .aux1 = q.aux1, .aux2 = q.aux2 },
-                .{ .pos = .{ q.x, y1 }, .uv = .{ q.u0, q.v1 }, .color = q.color, .aux1 = q.aux1, .aux2 = q.aux2 },
+            prims[i] = .{
+                .rect = .{ q.x, q.y, q.w, q.h },
+                .uv = .{ q.u0, q.v0, q.u1, q.v1 },
+                .color = q.color,
+                .aux1 = q.aux1,
+                .aux2 = q.aux2,
+                // No UI clip stack yet (see recordCommand callers): every
+                // primitive carries the full frame as its clip rect. The
+                // shader enforces it per-fragment, so a future clip stack
+                // needs no batching changes.
+                .clip = .{ 0, 0, fw, fh },
             };
-            @memcpy(verts[i * 6 ..][0..6], &quad_verts);
         }
-        return quads.len * 6;
+        return quads.len;
     }
 
-    /// Record the shared barrier+renderpass+draw sequence into self.cmd.
+    /// Record the shared barrier+renderpass+draw sequence into `cmd`.
     /// barrier_image: attachment image to transition UNDEFINED->COLOR_ATTACHMENT_OPTIMAL
-    /// (offscreen self.image or the swapchain image).
-    fn recordCommand(self: *GpuText, vk: *Vulkan, barrier_image: d.VkImage, render_pass: d.VkRenderPass, framebuffer: d.VkFramebuffer, n_verts: usize, dump_copy: bool, dump_final_layout: u32) !void {
+    /// (offscreen self.image or the swapchain image). The draw is the single
+    /// instanced mega-draw: 6 generated corners x `n_prims` SSBO instances.
+    fn recordCommand(self: *GpuText, vk: *Vulkan, cmd: d.VkCommandBuffer, slot: usize, barrier_image: d.VkImage, render_pass: d.VkRenderPass, framebuffer: d.VkFramebuffer, n_prims: usize, dump_copy: bool, dump_final_layout: u32) void {
         const subrange = d.VkImageSubresourceRange{
             .aspectMask = d.VK_IMAGE_ASPECT_COLOR_BIT,
             .baseMipLevel = 0,
@@ -890,7 +978,7 @@ pub const GpuText = struct {
             .image = barrier_image,
             .subresourceRange = subrange,
         };
-        vk.vkCmdPipelineBarrier(self.cmd, d.VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, d.VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, 0, 0, null, 0, null, 1, @ptrCast(&barrier1));
+        vk.vkCmdPipelineBarrier(cmd, d.VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, d.VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, 0, 0, null, 0, null, 1, @ptrCast(&barrier1));
 
         // Clear in BGRA order (R8G8B8A8 attachment channels get B,G,R,A) so the
         // host copy is directly wl_shm ARGB8888: void #04060B -> bytes 0B 06 04 FF.
@@ -904,17 +992,15 @@ pub const GpuText = struct {
             .clearValueCount = 1,
             .pClearValues = @ptrCast(&clear),
         };
-        vk.vkCmdBeginRenderPass(self.cmd, &rp_begin, 0);
-        vk.vkCmdBindPipeline(self.cmd, d.VK_PIPELINE_BIND_POINT_GRAPHICS, self.pipeline);
-        vk.vkCmdBindDescriptorSets(self.cmd, d.VK_PIPELINE_BIND_POINT_GRAPHICS, self.pipeline_layout, 0, 1, @ptrCast(&self.desc_set), 0, null);
+        vk.vkCmdBeginRenderPass(cmd, &rp_begin, 0);
+        vk.vkCmdBindPipeline(cmd, d.VK_PIPELINE_BIND_POINT_GRAPHICS, self.pipeline);
+        vk.vkCmdBindDescriptorSets(cmd, d.VK_PIPELINE_BIND_POINT_GRAPHICS, self.pipeline_layout, 0, 1, @ptrCast(&self.desc_sets[slot]), 0, null);
         const pc = PushConstants{
             .extent = .{ @floatFromInt(self.width), @floatFromInt(self.height), 0, 0 },
         };
-        vk.vkCmdPushConstants(self.cmd, self.pipeline_layout, d.VK_SHADER_STAGE_VERTEX_BIT | d.VK_SHADER_STAGE_FRAGMENT_BIT, 0, @sizeOf(PushConstants), @ptrCast(&pc));
-        const vb_off: u64 = 0;
-        vk.vkCmdBindVertexBuffers(self.cmd, 0, 1, @ptrCast(&self.vb), @ptrCast(&vb_off));
-        vk.vkCmdDraw(self.cmd, @intCast(n_verts), 1, 0, 0);
-        vk.vkCmdEndRenderPass(self.cmd);
+        vk.vkCmdPushConstants(cmd, self.pipeline_layout, d.VK_SHADER_STAGE_VERTEX_BIT | d.VK_SHADER_STAGE_FRAGMENT_BIT, 0, @sizeOf(PushConstants), @ptrCast(&pc));
+        if (n_prims > 0) vk.vkCmdDraw(cmd, 6, @intCast(n_prims), 0, 0);
+        vk.vkCmdEndRenderPass(cmd);
 
         if (dump_copy) {
             const subrange2 = d.VkImageSubresourceRange{
@@ -936,7 +1022,7 @@ pub const GpuText = struct {
                 .image = barrier_image,
                 .subresourceRange = subrange2,
             };
-            vk.vkCmdPipelineBarrier(self.cmd, d.VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, d.VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, null, 0, null, 1, @ptrCast(&barrier2));
+            vk.vkCmdPipelineBarrier(cmd, d.VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, d.VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, null, 0, null, 1, @ptrCast(&barrier2));
             const copy = d.VkBufferImageCopy{
                 .bufferOffset = 0,
                 .bufferRowLength = 0,
@@ -950,7 +1036,7 @@ pub const GpuText = struct {
                 .imageOffset = .{ .x = 0, .y = 0, .z = 0 },
                 .imageExtent = .{ .width = self.width, .height = self.height, .depth = 1 },
             };
-            vk.vkCmdCopyImageToBuffer(self.cmd, barrier_image, d.VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, self.buffer, 1, @ptrCast(&copy));
+            vk.vkCmdCopyImageToBuffer(cmd, barrier_image, d.VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, self.buffer, 1, @ptrCast(&copy));
             if (dump_final_layout != d.VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL) {
                 // Presentation requires its own layout even after a readback.
                 // Transfer reads must finish before the image is presented.
@@ -966,7 +1052,7 @@ pub const GpuText = struct {
                     .image = barrier_image,
                     .subresourceRange = subrange2,
                 };
-                vk.vkCmdPipelineBarrier(self.cmd, d.VK_PIPELINE_STAGE_TRANSFER_BIT, d.VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0, null, 0, null, 1, @ptrCast(&present_barrier));
+                vk.vkCmdPipelineBarrier(cmd, d.VK_PIPELINE_STAGE_TRANSFER_BIT, d.VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0, null, 0, null, 1, @ptrCast(&present_barrier));
             }
         }
     }
@@ -976,15 +1062,17 @@ pub const GpuText = struct {
     /// finalLayout is PRESENT_SRC_KHR.
     pub fn renderPresent(self: *GpuText, vk: *Vulkan, dev: *const Device, quads: []const Quad, swap: *swapchain_mod.Swapchain) !void {
         const dev_handle = dev.device;
-        // Wait BEFORE writing vertex memory: the previous submission may
-        // still be reading vb_mapped. (This ordering, plus the removed
-        // vkQueueWaitIdle in Swapchain.present, is the M1 hot-path fix.)
-        if (vk.vkWaitForFences(dev_handle, 1, @ptrCast(&self.fence), d.VK_TRUE, std.math.maxInt(u64)) != d.VK_SUCCESS)
+        const slot = self.nextSlot();
+        const cmd = self.cmd_ring[slot];
+        const fence = &self.fence_ring[slot];
+        // Wait BEFORE writing this slot's SSBO/staging: the submission from
+        // FRAMES_IN_FLIGHT frames ago may still be reading them.
+        if (vk.vkWaitForFences(dev_handle, 1, @ptrCast(fence), d.VK_TRUE, std.math.maxInt(u64)) != d.VK_SUCCESS)
             return error.WaitFenceFailed;
-        self.readLastGpuUs(vk, dev);
-        if (vk.vkResetFences(dev_handle, 1, @ptrCast(&self.fence)) != d.VK_SUCCESS)
+        self.readLastGpuUs(vk, dev, slot);
+        if (vk.vkResetFences(dev_handle, 1, @ptrCast(fence)) != d.VK_SUCCESS)
             return error.ResetFenceFailed;
-        const n_verts = try self.fillVertices(quads);
+        const n_prims = try self.fillPrimitives(slot, quads);
 
         const frame = swap.frame_index % swapchain_mod.VK_MAX_FRAMES_IN_FLIGHT;
 
@@ -998,15 +1086,17 @@ pub const GpuText = struct {
             .flags = d.VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,
             .pInheritanceInfo = null,
         };
-        if (vk.vkBeginCommandBuffer(self.cmd, &begin_info) != d.VK_SUCCESS)
+        if (vk.vkBeginCommandBuffer(cmd, &begin_info) != d.VK_SUCCESS)
             return error.BeginCommandBufferFailed;
-        self.resetTimestamps(vk);
-        self.writeTimestamp(vk, 0, d.VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT);
-        try self.recordCommand(vk, sc_image, swap.render_pass, sc_framebuffer, n_verts, self.dump_frame, d.VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
-        self.writeTimestamp(vk, 1, d.VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
-        if (vk.vkEndCommandBuffer(self.cmd) != d.VK_SUCCESS)
+        self.resetTimestamps(vk, cmd, slot);
+        self.writeTimestamp(vk, cmd, slot, 0, d.VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT);
+        self.recordAtlasUpload(vk, cmd, slot);
+        self.recordCommand(vk, cmd, slot, sc_image, swap.render_pass, sc_framebuffer, n_prims, self.dump_frame, d.VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+        self.writeTimestamp(vk, cmd, slot, 1, d.VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
+        if (vk.vkEndCommandBuffer(cmd) != d.VK_SUCCESS)
             return error.EndCommandBufferFailed;
 
+        const cmds = [_]d.VkCommandBuffer{cmd};
         const wait_sems = [_]d.VkSemaphore{swap.acquire_sem[frame]};
         const signal_sems = [_]d.VkSemaphore{swap.render_sem[frame]};
         const wait_stages = [_]u32{d.VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT};
@@ -1017,18 +1107,19 @@ pub const GpuText = struct {
             .pWaitSemaphores = &wait_sems,
             .pWaitDstStageMask = &wait_stages,
             .commandBufferCount = 1,
-            .pCommandBuffers = @ptrCast(&self.cmd),
+            .pCommandBuffers = @ptrCast(&cmds),
             .signalSemaphoreCount = 1,
             .pSignalSemaphores = &signal_sems,
         };
-        if (vk.vkQueueSubmit(dev.queue, 1, &submit_info, self.fence) != d.VK_SUCCESS)
+        if (vk.vkQueueSubmit(dev.queue, 1, &submit_info, self.fence_ring[slot]) != d.VK_SUCCESS)
             return error.QueueSubmitFailed;
-        self.timestamps_pending = self.query_pool != null;
+        self.timestamps_pending[slot] = self.query_pools[slot] != null;
+        self.ring_index += 1;
 
         if (self.dump_frame) {
-            if (vk.vkWaitForFences(dev_handle, 1, @ptrCast(&self.fence), d.VK_TRUE, std.math.maxInt(u64)) != d.VK_SUCCESS)
+            if (vk.vkWaitForFences(dev_handle, 1, @ptrCast(fence), d.VK_TRUE, std.math.maxInt(u64)) != d.VK_SUCCESS)
                 return error.WaitFenceFailed;
-            self.readLastGpuUs(vk, dev);
+            self.readLastGpuUs(vk, dev, slot);
         }
 
         try swap.present(vk, dev, image_index);
@@ -1037,14 +1128,17 @@ pub const GpuText = struct {
     pub fn render(self: *GpuText, vk: *Vulkan, dev: *const Device, quads: []const Quad) !void {
         const dev_handle = dev.device;
         if (quads.len > MAX_QUADS) return error.TooManyQuads;
+        const slot = self.nextSlot();
+        const cmd = self.cmd_ring[slot];
+        const fence = &self.fence_ring[slot];
 
-        // Wait before writing vertex memory (same race as renderPresent).
-        if (vk.vkWaitForFences(dev_handle, 1, @ptrCast(&self.fence), d.VK_TRUE, std.math.maxInt(u64)) != d.VK_SUCCESS)
+        // Wait before writing this slot's SSBO (same race as renderPresent).
+        if (vk.vkWaitForFences(dev_handle, 1, @ptrCast(fence), d.VK_TRUE, std.math.maxInt(u64)) != d.VK_SUCCESS)
             return error.WaitFenceFailed;
-        self.readLastGpuUs(vk, dev);
-        if (vk.vkResetFences(dev_handle, 1, @ptrCast(&self.fence)) != d.VK_SUCCESS)
+        self.readLastGpuUs(vk, dev, slot);
+        if (vk.vkResetFences(dev_handle, 1, @ptrCast(fence)) != d.VK_SUCCESS)
             return error.ResetFenceFailed;
-        const n_verts = try self.fillVertices(quads);
+        const n_prims = try self.fillPrimitives(slot, quads);
 
         const begin_info = d.VkCommandBufferBeginInfo{
             .sType = d.VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
@@ -1052,18 +1146,34 @@ pub const GpuText = struct {
             .flags = d.VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,
             .pInheritanceInfo = null,
         };
-        if (vk.vkBeginCommandBuffer(self.cmd, &begin_info) != d.VK_SUCCESS)
+        if (vk.vkBeginCommandBuffer(cmd, &begin_info) != d.VK_SUCCESS)
             return error.BeginCommandBufferFailed;
 
-        self.resetTimestamps(vk);
-        self.writeTimestamp(vk, 0, d.VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT);
-        try self.recordCommand(vk, self.image, self.render_pass, self.framebuffer, n_verts, true, d.VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
-        self.writeTimestamp(vk, 1, d.VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
+        self.resetTimestamps(vk, cmd, slot);
+        self.writeTimestamp(vk, cmd, slot, 0, d.VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT);
+        self.recordAtlasUpload(vk, cmd, slot);
+        self.recordCommand(vk, cmd, slot, self.image, self.render_pass, self.framebuffer, n_prims, true, d.VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+        self.writeTimestamp(vk, cmd, slot, 1, d.VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
 
-        if (vk.vkEndCommandBuffer(self.cmd) != d.VK_SUCCESS)
+        if (vk.vkEndCommandBuffer(cmd) != d.VK_SUCCESS)
             return error.EndCommandBufferFailed;
-        self.timestamps_pending = self.query_pool != null;
-        try submitAndWait(self, vk, dev);
-        self.readLastGpuUs(vk, dev);
+        self.timestamps_pending[slot] = self.query_pools[slot] != null;
+        try self.submitAndWait(vk, dev, cmd, self.fence_ring[slot]);
+        self.readLastGpuUs(vk, dev, slot);
+        self.ring_index += 1;
     }
 };
+
+test "Primitive SSBO layout matches std430 shader struct" {
+    // Six vec4s, 96 bytes, no padding (text.vert Primitive / std430).
+    try std.testing.expectEqual(@as(usize, 96), @sizeOf(Primitive));
+    try std.testing.expectEqual(@as(usize, 0), @offsetOf(Primitive, "rect"));
+    try std.testing.expectEqual(@as(usize, 16), @offsetOf(Primitive, "uv"));
+    try std.testing.expectEqual(@as(usize, 32), @offsetOf(Primitive, "color"));
+    try std.testing.expectEqual(@as(usize, 48), @offsetOf(Primitive, "aux1"));
+    try std.testing.expectEqual(@as(usize, 64), @offsetOf(Primitive, "aux2"));
+    try std.testing.expectEqual(@as(usize, 80), @offsetOf(Primitive, "clip"));
+    // Zig aligns [4]f32 arrays to 4; std430 vec4 offsets above are what
+    // must match (every field lands on a 16-byte boundary, size 96).
+    try std.testing.expectEqual(@as(usize, 2), FRAMES_IN_FLIGHT);
+}

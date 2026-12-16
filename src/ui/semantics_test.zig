@@ -181,6 +181,7 @@ test "ui: end() rebuilds the ledger for a real widget tree" {
     defer at.deinit();
     var ui = ui_mod.Ui.init(std.testing.allocator, &at);
     defer ui.deinit();
+    ui.setA11yEnabled(true);
     ui.setWindowName("hello");
 
     try ui.begin(400, 300, 0, 0, false, false, 1.0);
@@ -208,6 +209,7 @@ test "semantics: widget kit declares roles, values and checked state" {
     defer at.deinit();
     var ui = ui_mod.Ui.init(std.testing.allocator, &at);
     defer ui.deinit();
+    ui.setA11yEnabled(true);
 
     var slider_value: f32 = 30;
     var checked = true;

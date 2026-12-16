@@ -109,6 +109,8 @@ pub const VK_IMAGE_VIEW_TYPE_2D: u32 = 1;
 
 // Descriptor types and pool flags
 pub const VK_DESCRIPTOR_TYPE_STORAGE_IMAGE: u32 = 3;
+pub const VK_DESCRIPTOR_TYPE_STORAGE_BUFFER: u32 = 7;
+pub const VK_BUFFER_USAGE_STORAGE_BUFFER_BIT: u32 = 0x00000020;
 pub const VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT: u32 = 0x00000001;
 
 // Queue family index wildcard for barriers
@@ -472,6 +474,12 @@ pub const VkDescriptorImageInfo = extern struct {
     sampler: ?VkSampler,
     imageView: VkImageView,
     imageLayout: u32,
+};
+
+pub const VkDescriptorBufferInfo = extern struct {
+    buffer: VkBuffer,
+    offset: u64,
+    range: u64,
 };
 
 pub const VkWriteDescriptorSet = extern struct {

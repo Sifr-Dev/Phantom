@@ -164,8 +164,9 @@ pub fn buildQuads(atlas: *atlas_mod.TextAtlas, cmds: []const ui_mod.DrawCmd, out
                 // shaping when available. It is dlopen'd, so there is no
                 // build-time or runtime library requirement otherwise.
                 if (text_shape.available()) {
-                    if (text_shape.shape(std.heap.page_allocator, atlas.font_data, atlas.font.units_per_em, t.str) catch null) |glyphs| {
-                        defer std.heap.page_allocator.free(glyphs);
+                    // Borrowed scratch: glyphs consumed by this loop before
+                    // the next text run shapes (steady state: no heap alloc).
+                    if (text_shape.shapeBorrowed(atlas.font_data, atlas.font.units_per_em, t.str) catch null) |glyphs| {
                         var all_ok = true;
                         for (glyphs) |sg| {
                             if (sg.id == 0) { all_ok = false; break; }
@@ -1488,17 +1489,11 @@ pub const Runtime = struct {
                 self.ui_state = null;
             };
             if (self.ui_state != null) {
-                // Re-upload the atlas if a glyph was rasterized since the last upload
+                // Atlas uploads are queued after buildQuads (below) so glyphs
+                // rasterized by this frame's onFrame/end/buildQuads are
+                // uploaded dirty-region-only, recorded in-frame before the
+                // render pass, and correct in the same frame.
                 var atlas_dirty = false;
-                if (self.atlas) |a| {
-                    if (a.dirty) {
-                        atlas_dirty = true;
-                        if (self.gt) |*g| {
-                            g.uploadAtlas(&self.vk, &self.dev, a.atlas) catch {};
-                        }
-                        a.dirty = false;
-                    }
-                }
                 app.onFrame(app.ptr, self) catch |e| {
                     if (std.c.getenv("PHANTOM_DEBUG_QUADS") != null) std.debug.print("phantom: onFrame error: {s}\n", .{@errorName(e)});
                     self.ui_state = null;
@@ -1527,6 +1522,16 @@ pub const Runtime = struct {
                         if (std.c.getenv("PHANTOM_DEBUG_QUADS") != null) std.debug.print("phantom: buildQuads error: {s}\n", .{@errorName(e)});
                         break :blk eq_len;
                     };
+                    if (self.atlas) |a| {
+                        if (a.dirty) {
+                            atlas_dirty = true;
+                            if (self.gt) |*g| {
+                                const region = a.dirtyRegion();
+                                g.queueAtlasUpload(&self.vk, &self.dev, a.atlas, region.y0, region.y1) catch {};
+                            }
+                            a.clearDirty();
+                        }
+                    }
                     if (timing) m3 = fnnowNs();
                     if (std.c.getenv("PHANTOM_DEBUG_QUADS") != null) std.debug.print("phantom: quads n={d} extra={d} cmds={d} gt={}\n", .{ n, eq_len, u.drawCmds().len, self.gt != null });
                     const qhash = blk: {
