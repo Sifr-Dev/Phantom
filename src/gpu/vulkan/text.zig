@@ -82,6 +82,33 @@ pub const GpuText = struct {
     cmd: d.VkCommandBuffer = undefined,
     fence: d.VkFence = undefined,
 
+    /// PHANTOM_DUMP_FRAME cached once at init (no per-frame getenv).
+    dump_frame: bool = false,
+    /// Persistent atlas staging buffer; refilled only after the fence for
+    /// the submission that last read it has been waited on.
+    atlas_stage: d.VkBuffer = undefined,
+    atlas_stage_mem: d.VkDeviceMemory = undefined,
+    atlas_stage_mapped: [*]u8 = undefined,
+    /// Layout last recorded for atlas_image (UNDEFINED until first upload).
+    atlas_layout: u32 = d.VK_IMAGE_LAYOUT_UNDEFINED,
+    /// Timestamp query pool (2 queries), created only when the driver
+    /// reports a non-zero timestampPeriod. Null = timestamps unsupported.
+    query_pool: ?d.VkQueryPool = null,
+    timestamp_period_ns: f32 = 0,
+    /// GPU time of the last completed frame in microseconds, if measured.
+    last_gpu_us: ?f64 = null,
+    /// True between writing a timestamp pair into a submitted batch and
+    /// reading it back after that batch's fence. Results are only read
+    /// while pending: reading never-written queries is invalid (and with
+    /// VK_QUERY_RESULT_WAIT_BIT it can block/spin on some drivers).
+    timestamps_pending: bool = false,
+
+    /// GPU microseconds of the most recent completed frame, when the
+    /// driver reported a valid timestampPeriod and queries succeeded.
+    pub fn lastGpuUs(self: *const GpuText) ?f64 {
+        return self.last_gpu_us;
+    }
+
     fn findMemoryType(vk: *Vulkan, dev: *const Device, type_bits: u32, properties: u32) !u32 {
         var props: d.VkPhysicalDeviceMemoryProperties = undefined;
         vk.vkGetPhysicalDeviceMemoryProperties(dev.physical, &props);
@@ -624,6 +651,35 @@ pub const GpuText = struct {
         if (vk.vkCreateFence(dev_handle, &fence_info, null, &self.fence) != d.VK_SUCCESS)
             return error.CreateFenceFailed;
 
+        // Persistent atlas staging (reused across uploads; see uploadAtlas).
+        const astage = try makeHostBuffer(vk, dev, @as(u64, atlas_w) * atlas_h, d.VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+        self.atlas_stage = astage[0];
+        self.atlas_stage_mem = astage[1];
+        self.atlas_stage_mapped = astage[2];
+
+        self.dump_frame = std.c.getenv("PHANTOM_DUMP_FRAME") != null;
+
+        // Timestamp queries: best-effort. A driver reporting period == 0
+        // (or lavapipe-style software ICDs without usable ticks) simply
+        // leaves lastGpuUs() null; rendering is unaffected.
+        var phys_props: d.VkPhysicalDeviceProperties = undefined;
+        vk.vkGetPhysicalDeviceProperties(dev.physical, &phys_props);
+        const period = d.timestampPeriodNs(&phys_props);
+        if (period > 0) {
+            const qp_info = d.VkQueryPoolCreateInfo{
+                .sType = d.VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO,
+                .pNext = null,
+                .flags = 0,
+                .queryType = d.VK_QUERY_TYPE_TIMESTAMP,
+                .queryCount = 2,
+            };
+            var qp: d.VkQueryPool = undefined;
+            if (vk.vkCreateQueryPool(dev_handle, &qp_info, null, &qp) == d.VK_SUCCESS) {
+                self.query_pool = qp;
+                self.timestamp_period_ns = period;
+            }
+        }
+
         return self;
     }
 
@@ -631,6 +687,9 @@ pub const GpuText = struct {
     /// Used on resize and on the final teardown path.
     pub fn deinitSoft(self: *GpuText, vk: *Vulkan, dev: *const Device) void {
         const h = dev.device;
+        if (self.query_pool) |qp| vk.vkDestroyQueryPool(h, qp, null);
+        vk.vkDestroyBuffer(h, self.atlas_stage, null);
+        vk.vkFreeMemory(h, self.atlas_stage_mem, null);
         vk.vkDestroyFence(h, self.fence, null);
         vk.vkDestroyCommandPool(h, self.pool, null);
         vk.vkDestroyPipeline(h, self.pipeline, null);
@@ -679,22 +738,47 @@ pub const GpuText = struct {
             return error.WaitFenceFailed;
     }
 
+    fn readLastGpuUs(self: *GpuText, vk: *Vulkan, dev: *const Device) void {
+        const qp = self.query_pool orelse return;
+        if (self.timestamp_period_ns <= 0) return;
+        if (!self.timestamps_pending) return;
+        // Callers invoke this only after waiting the fence of the batch
+        // that wrote the pair, so results are available without WAIT_BIT.
+        var ticks: [2]u64 = .{ 0, 0 };
+        const rc = vk.vkGetQueryPoolResults(dev.device, qp, 0, 2, @sizeOf([2]u64), @ptrCast(&ticks), @sizeOf(u64), d.VK_QUERY_RESULT_64_BIT);
+        if (rc != d.VK_SUCCESS) return;
+        self.timestamps_pending = false;
+        if (ticks[1] < ticks[0]) return;
+        self.last_gpu_us = @as(f64, @floatFromInt(ticks[1] - ticks[0])) * @as(f64, self.timestamp_period_ns) / 1000.0;
+    }
+
+    /// Record the query reset inside the current command buffer (must be
+    /// called after vkBeginCommandBuffer). The in-command form is used
+    /// because lavapipe's host vkResetQueryPool dispatch is null.
+    fn resetTimestamps(self: *GpuText, vk: *Vulkan) void {
+        if (self.query_pool) |qp| vk.vkCmdResetQueryPool(self.cmd, qp, 0, 2);
+    }
+
+    fn writeTimestamp(self: *GpuText, vk: *Vulkan, index: u32, stage: u32) void {
+        const qp = self.query_pool orelse return;
+        vk.vkCmdWriteTimestamp(self.cmd, stage, qp, index);
+    }
+
     /// Upload the CPU atlas (R8, atlas_w*atlas_h bytes) into the device-local
-    /// texture and transition it to SHADER_READ_ONLY_OPTIMAL.
+    /// texture and transition it to SHADER_READ_ONLY_OPTIMAL. Uses the
+    /// persistent staging buffer: the fence is waited on BEFORE the staging
+    /// memory is refilled, so a previous upload still being read by the GPU
+    /// can never be overwritten. Re-uploads transition from the layout last
+    /// recorded in `atlas_layout` instead of assuming UNDEFINED.
     pub fn uploadAtlas(self: *GpuText, vk: *Vulkan, dev: *const Device, data: []const u8) !void {
         const dev_handle = dev.device;
         std.debug.assert(data.len == @as(usize, self.atlas_w) * self.atlas_h);
-        const stage = try makeHostBuffer(vk, dev, data.len, d.VK_IMAGE_USAGE_TRANSFER_DST_BIT | d.VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
-        defer {
-            vk.vkDestroyBuffer(dev_handle, stage[0], null);
-            vk.vkFreeMemory(dev_handle, stage[1], null);
-        }
-        @memcpy(stage[2][0..data.len], data);
-
         if (vk.vkWaitForFences(dev_handle, 1, @ptrCast(&self.fence), d.VK_TRUE, std.math.maxInt(u64)) != d.VK_SUCCESS)
             return error.WaitFenceFailed;
         if (vk.vkResetFences(dev_handle, 1, @ptrCast(&self.fence)) != d.VK_SUCCESS)
             return error.ResetFenceFailed;
+        @memcpy(self.atlas_stage_mapped[0..data.len], data);
+        const stage_buf = self.atlas_stage;
         const begin_info = d.VkCommandBufferBeginInfo{
             .sType = d.VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
             .pNext = null,
@@ -713,16 +797,23 @@ pub const GpuText = struct {
         const b1 = d.VkImageMemoryBarrier{
             .sType = d.VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
             .pNext = null,
-            .srcAccessMask = 0,
+            .srcAccessMask = if (self.atlas_layout == d.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL) d.VK_ACCESS_SHADER_READ_BIT else 0,
             .dstAccessMask = d.VK_ACCESS_TRANSFER_WRITE_BIT,
-            .oldLayout = d.VK_IMAGE_LAYOUT_UNDEFINED,
+            .oldLayout = self.atlas_layout,
             .newLayout = d.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
             .srcQueueFamilyIndex = d.VK_QUEUE_FAMILY_IGNORED,
             .dstQueueFamilyIndex = d.VK_QUEUE_FAMILY_IGNORED,
             .image = self.atlas_image,
             .subresourceRange = subrange,
         };
-        vk.vkCmdPipelineBarrier(self.cmd, d.VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, d.VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, null, 0, null, 1, @ptrCast(&b1));
+        // Re-uploads read the atlas from the fragment shader, so the source
+        // stage must be FRAGMENT (TOP_OF_PIPE supports no access types;
+        // validation VUID-02819). First upload has no prior access.
+        const b1_src_stage: u32 = if (self.atlas_layout == d.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+            d.VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT
+        else
+            d.VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
+        vk.vkCmdPipelineBarrier(self.cmd, b1_src_stage, d.VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, null, 0, null, 1, @ptrCast(&b1));
         const copy = d.VkBufferImageCopy{
             .bufferOffset = 0,
             .bufferRowLength = 0,
@@ -736,7 +827,7 @@ pub const GpuText = struct {
             .imageOffset = .{ .x = 0, .y = 0, .z = 0 },
             .imageExtent = .{ .width = self.atlas_w, .height = self.atlas_h, .depth = 1 },
         };
-        vk.vkCmdCopyBufferToImage(self.cmd, stage[0], self.atlas_image, d.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, @ptrCast(&copy));
+        vk.vkCmdCopyBufferToImage(self.cmd, stage_buf, self.atlas_image, d.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, @ptrCast(&copy));
         const b2 = d.VkImageMemoryBarrier{
             .sType = d.VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
             .pNext = null,
@@ -752,6 +843,7 @@ pub const GpuText = struct {
         vk.vkCmdPipelineBarrier(self.cmd, d.VK_PIPELINE_STAGE_TRANSFER_BIT, d.VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, null, 0, null, 1, @ptrCast(&b2));
         if (vk.vkEndCommandBuffer(self.cmd) != d.VK_SUCCESS)
             return error.EndCommandBufferFailed;
+        self.atlas_layout = d.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
         try submitAndWait(self, vk, dev);
     }
 
@@ -884,25 +976,21 @@ pub const GpuText = struct {
     /// finalLayout is PRESENT_SRC_KHR.
     pub fn renderPresent(self: *GpuText, vk: *Vulkan, dev: *const Device, quads: []const Quad, swap: *swapchain_mod.Swapchain) !void {
         const dev_handle = dev.device;
+        // Wait BEFORE writing vertex memory: the previous submission may
+        // still be reading vb_mapped. (This ordering, plus the removed
+        // vkQueueWaitIdle in Swapchain.present, is the M1 hot-path fix.)
+        if (vk.vkWaitForFences(dev_handle, 1, @ptrCast(&self.fence), d.VK_TRUE, std.math.maxInt(u64)) != d.VK_SUCCESS)
+            return error.WaitFenceFailed;
+        self.readLastGpuUs(vk, dev);
+        if (vk.vkResetFences(dev_handle, 1, @ptrCast(&self.fence)) != d.VK_SUCCESS)
+            return error.ResetFenceFailed;
         const n_verts = try self.fillVertices(quads);
 
         const frame = swap.frame_index % swapchain_mod.VK_MAX_FRAMES_IN_FLIGHT;
-        if (vk.vkWaitForFences(dev_handle, 1, @ptrCast(&self.fence), d.VK_TRUE, std.math.maxInt(u64)) != d.VK_SUCCESS)
-            return error.WaitFenceFailed;
-        if (vk.vkResetFences(dev_handle, 1, @ptrCast(&self.fence)) != d.VK_SUCCESS)
-            return error.ResetFenceFailed;
 
         const image_index = try swap.acquire(vk, dev);
         const sc_image = swap.images[image_index];
         const sc_framebuffer = swap.framebuffers[image_index];
-
-        const cmd_begin = d.VkCommandBufferBeginInfo{
-            .sType = d.VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
-            .pNext = null,
-            .flags = d.VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,
-            .pInheritanceInfo = null,
-        };
-        _ = cmd_begin;
 
         const begin_info = d.VkCommandBufferBeginInfo{
             .sType = d.VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
@@ -912,7 +1000,10 @@ pub const GpuText = struct {
         };
         if (vk.vkBeginCommandBuffer(self.cmd, &begin_info) != d.VK_SUCCESS)
             return error.BeginCommandBufferFailed;
-        try self.recordCommand(vk, sc_image, swap.render_pass, sc_framebuffer, n_verts, std.c.getenv("PHANTOM_DUMP_FRAME") != null, d.VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+        self.resetTimestamps(vk);
+        self.writeTimestamp(vk, 0, d.VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT);
+        try self.recordCommand(vk, sc_image, swap.render_pass, sc_framebuffer, n_verts, self.dump_frame, d.VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+        self.writeTimestamp(vk, 1, d.VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
         if (vk.vkEndCommandBuffer(self.cmd) != d.VK_SUCCESS)
             return error.EndCommandBufferFailed;
 
@@ -932,10 +1023,12 @@ pub const GpuText = struct {
         };
         if (vk.vkQueueSubmit(dev.queue, 1, &submit_info, self.fence) != d.VK_SUCCESS)
             return error.QueueSubmitFailed;
+        self.timestamps_pending = self.query_pool != null;
 
-        if (std.c.getenv("PHANTOM_DUMP_FRAME") != null) {
+        if (self.dump_frame) {
             if (vk.vkWaitForFences(dev_handle, 1, @ptrCast(&self.fence), d.VK_TRUE, std.math.maxInt(u64)) != d.VK_SUCCESS)
                 return error.WaitFenceFailed;
+            self.readLastGpuUs(vk, dev);
         }
 
         try swap.present(vk, dev, image_index);
@@ -945,13 +1038,14 @@ pub const GpuText = struct {
         const dev_handle = dev.device;
         if (quads.len > MAX_QUADS) return error.TooManyQuads;
 
-        // Build the vertex array (2 triangles per quad).
-        const n_verts = try self.fillVertices(quads);
-
+        // Wait before writing vertex memory (same race as renderPresent).
         if (vk.vkWaitForFences(dev_handle, 1, @ptrCast(&self.fence), d.VK_TRUE, std.math.maxInt(u64)) != d.VK_SUCCESS)
             return error.WaitFenceFailed;
+        self.readLastGpuUs(vk, dev);
         if (vk.vkResetFences(dev_handle, 1, @ptrCast(&self.fence)) != d.VK_SUCCESS)
             return error.ResetFenceFailed;
+        const n_verts = try self.fillVertices(quads);
+
         const begin_info = d.VkCommandBufferBeginInfo{
             .sType = d.VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
             .pNext = null,
@@ -961,10 +1055,15 @@ pub const GpuText = struct {
         if (vk.vkBeginCommandBuffer(self.cmd, &begin_info) != d.VK_SUCCESS)
             return error.BeginCommandBufferFailed;
 
+        self.resetTimestamps(vk);
+        self.writeTimestamp(vk, 0, d.VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT);
         try self.recordCommand(vk, self.image, self.render_pass, self.framebuffer, n_verts, true, d.VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+        self.writeTimestamp(vk, 1, d.VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
 
         if (vk.vkEndCommandBuffer(self.cmd) != d.VK_SUCCESS)
             return error.EndCommandBufferFailed;
+        self.timestamps_pending = self.query_pool != null;
         try submitAndWait(self, vk, dev);
+        self.readLastGpuUs(vk, dev);
     }
 };

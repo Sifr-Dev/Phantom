@@ -365,6 +365,9 @@ pub const VkPhysicalDeviceMemoryProperties = extern struct {
     memoryHeaps: [VK_MAX_MEMORY_HEAPS]VkMemoryHeap,
 };
 
+/// Layout verified against /usr/include/vulkan/vulkan_core.h with a C
+/// offsetof probe: sizeof=824, limits@296, timestampPeriod@720
+/// (limits+424), VkPhysicalDeviceLimits sizeof=504.
 pub const VkPhysicalDeviceProperties = extern struct {
     apiVersion: u32,
     driverVersion: u32,
@@ -373,8 +376,34 @@ pub const VkPhysicalDeviceProperties = extern struct {
     deviceType: u32,
     deviceName: [256]u8,
     pipelineCacheUUID: [16]u8,
-    limits: [256]u8,
-    sparseProperties: [64]u8,
+    _pad_to_limits: [4]u8,
+    limits: [504]u8,
+    sparseProperties: [20]u8,
+    // C pads this struct to 824 (alignment 8); Zig extern structs do not
+    // add tail padding, so say it explicitly or the driver overflows by 4.
+    _tail: [4]u8,
+};
+
+/// `limits.timestampPeriod` (ns per timestamp tick) at byte offset 424
+/// inside VkPhysicalDeviceLimits. Returns 0 when the driver reports no
+/// usable period; callers must skip timestamp queries then.
+pub fn timestampPeriodNs(props: *const VkPhysicalDeviceProperties) f32 {
+    var period: f32 = 0;
+    @memcpy(std.mem.asBytes(&period), props.limits[424..428]);
+    return period;
+}
+
+pub const VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO: u32 = 11;
+pub const VK_QUERY_TYPE_TIMESTAMP: u32 = 2;
+pub const VK_QUERY_RESULT_64_BIT: u32 = 0x00000001;
+pub const VK_QUERY_RESULT_WAIT_BIT: u32 = 0x00000002;
+pub const VkQueryPool = *anyopaque;
+pub const VkQueryPoolCreateInfo = extern struct {
+    sType: u32,
+    pNext: ?*const anyopaque,
+    flags: u32,
+    queryType: u32,
+    queryCount: u32,
 };
 
 // Buffer image copy for vkCmdCopyImageToBuffer
@@ -944,6 +973,18 @@ pub const Vulkan = struct {
     vkAcquireNextImageKHR: *const fn (VkDevice, VkSwapchainKHR, u64, VkSemaphore, ?*anyopaque, *u32) callconv(.c) VkResult,
     vkQueuePresentKHR: *const fn (VkQueue, *const VkPresentInfoKHR) callconv(.c) VkResult,
     vkGetDeviceProcAddr: *const fn (VkDevice, [*:0]const u8) callconv(.c) ?*const anyopaque,
+
+    // Timestamp queries (core 1.0) + physical-device properties.
+    vkGetPhysicalDeviceProperties: *const fn (VkPhysicalDevice, *VkPhysicalDeviceProperties) callconv(.c) void,
+    vkCreateQueryPool: *const fn (VkDevice, *const VkQueryPoolCreateInfo, ?*const anyopaque, *VkQueryPool) callconv(.c) VkResult,
+    vkDestroyQueryPool: *const fn (VkDevice, VkQueryPool, ?*const anyopaque) callconv(.c) void,
+    // NOTE: vkCmdResetQueryPool (the command-buffer form), not the host
+    // vkResetQueryPool: lavapipe's dispatch entry for the host form is
+    // null and the loader trampoline segfaults (reproduced locally with
+    // a C probe; vkGetDeviceProcAddr returns NULL there).
+    vkCmdResetQueryPool: *const fn (VkCommandBuffer, VkQueryPool, u32, u32) callconv(.c) void,
+    vkCmdWriteTimestamp: *const fn (VkCommandBuffer, u32, VkQueryPool, u32) callconv(.c) void,
+    vkGetQueryPoolResults: *const fn (VkDevice, VkQueryPool, u32, u32, usize, *anyopaque, u64, u32) callconv(.c) VkResult,
 };
 
 pub fn load() !Vulkan {
@@ -1041,6 +1082,12 @@ pub fn load() !Vulkan {
     const get_swapchain_images = std.c.dlsym(handle, "vkGetSwapchainImagesKHR") orelse return error.DlsymFailed;
     const acquire_next_image = std.c.dlsym(handle, "vkAcquireNextImageKHR") orelse return error.DlsymFailed;
     const queue_present = std.c.dlsym(handle, "vkGetDeviceProcAddr") orelse return error.DlsymFailed;
+    const get_physical_device_properties = std.c.dlsym(handle, "vkGetPhysicalDeviceProperties") orelse return error.DlsymFailed;
+    const create_query_pool = std.c.dlsym(handle, "vkCreateQueryPool") orelse return error.DlsymFailed;
+    const destroy_query_pool = std.c.dlsym(handle, "vkDestroyQueryPool") orelse return error.DlsymFailed;
+    const reset_query_pool = std.c.dlsym(handle, "vkCmdResetQueryPool") orelse return error.DlsymFailed;
+    const cmd_write_timestamp = std.c.dlsym(handle, "vkCmdWriteTimestamp") orelse return error.DlsymFailed;
+    const get_query_pool_results = std.c.dlsym(handle, "vkGetQueryPoolResults") orelse return error.DlsymFailed;
     const destroy_render_pass = std.c.dlsym(handle, "vkDestroyRenderPass") orelse return error.DlsymFailed;
     const destroy_framebuffer = std.c.dlsym(handle, "vkDestroyFramebuffer") orelse return error.DlsymFailed;
     const destroy_sampler = std.c.dlsym(handle, "vkDestroySampler") orelse return error.DlsymFailed;
@@ -1136,6 +1183,12 @@ pub fn load() !Vulkan {
         .vkAcquireNextImageKHR = @ptrCast(acquire_next_image),
         .vkGetDeviceProcAddr = @ptrCast(queue_present),
         .vkQueuePresentKHR = undefined,
+        .vkGetPhysicalDeviceProperties = @ptrCast(get_physical_device_properties),
+        .vkCreateQueryPool = @ptrCast(create_query_pool),
+        .vkDestroyQueryPool = @ptrCast(destroy_query_pool),
+        .vkCmdResetQueryPool = @ptrCast(reset_query_pool),
+        .vkCmdWriteTimestamp = @ptrCast(cmd_write_timestamp),
+        .vkGetQueryPoolResults = @ptrCast(get_query_pool_results),
         .vkDestroyRenderPass = @ptrCast(destroy_render_pass),
         .vkDestroyFramebuffer = @ptrCast(destroy_framebuffer),
         .vkDestroySampler = @ptrCast(destroy_sampler),
@@ -1355,6 +1408,19 @@ test "Vulkan ABI values and queue-family layout match the C API" {
     try std.testing.expectEqual(@as(usize, 4), @offsetOf(VkPhysicalDeviceQueueFamilyProperties, "queueCount"));
     try std.testing.expectEqual(@as(usize, 8), @offsetOf(VkPhysicalDeviceQueueFamilyProperties, "timestampValidBits"));
     try std.testing.expectEqual(@as(usize, 12), @offsetOf(VkPhysicalDeviceQueueFamilyProperties, "minImageTransferGranularity"));
+    // VkPhysicalDeviceProperties: C offsetof probe (vulkan_core.h) —
+    // sizeof=824, limits@296, timestampPeriod = limits+424 = 720.
+    try std.testing.expectEqual(@as(usize, 824), @sizeOf(VkPhysicalDeviceProperties));
+    try std.testing.expectEqual(@as(usize, 296), @offsetOf(VkPhysicalDeviceProperties, "limits"));
+    try std.testing.expectEqual(@as(u32, 11), VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO);
+    try std.testing.expectEqual(@as(usize, 32), @sizeOf(VkQueryPoolCreateInfo));
+    var probe: VkPhysicalDeviceProperties = undefined;
+    @memset(std.mem.asBytes(&probe), 0);
+    @memcpy(probe.limits[424..428], std.mem.asBytes(&@as(f32, 2.5)));
+    try std.testing.expectEqual(@as(f32, 2.5), timestampPeriodNs(&probe));
+    var zero_props: VkPhysicalDeviceProperties = undefined;
+    @memset(std.mem.asBytes(&zero_props), 0);
+    try std.testing.expectEqual(@as(f32, 0), timestampPeriodNs(&zero_props));
 }
 
 test "creates Vulkan device and enumerates physical devices" {

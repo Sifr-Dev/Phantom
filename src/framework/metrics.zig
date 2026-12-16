@@ -93,6 +93,9 @@ pub const Metrics = struct {
     path: []const u8 = "",
     intervals_ns: std.ArrayList(i64) = .empty,
     latency_ns: std.ArrayList(i64) = .empty,
+    /// GPU timestamp samples (microseconds/frame) reported by the runtime
+    /// from VkQueryPool timestamps; empty when unsupported (period == 0).
+    gpu_us: std.ArrayList(f64) = .empty,
     init_ns: i64 = 0,
     first_present_ns: i64 = 0,
     last_present_ns: i64 = 0,
@@ -116,6 +119,15 @@ pub const Metrics = struct {
     pub fn deinit(self: *Metrics) void {
         self.intervals_ns.deinit(std.heap.page_allocator);
         self.latency_ns.deinit(std.heap.page_allocator);
+        self.gpu_us.deinit(std.heap.page_allocator);
+    }
+
+    /// Record one frame's GPU timestamp (microseconds). No-op when metrics
+    /// are disabled; the runtime only calls this when the driver supplied
+    /// a sample (`GpuText.lastGpuUs()` non-null).
+    pub fn recordGpuUs(self: *Metrics, us: f64) void {
+        if (!self.enabled) return;
+        self.gpu_us.append(std.heap.page_allocator, us) catch {};
     }
 
     /// A frame was presented. Records the interval since the previous frame
@@ -189,16 +201,28 @@ pub const Metrics = struct {
             peak_rss = r.peak;
         }
         const cpu_delta_ns: i64 = @max(0, self.cpu_last_ns - self.cpu_first_ns);
-        const cpu_ms_per_frame: f64 = if (measured_frames == 0) 0 else
-            @as(f64, @floatFromInt(cpu_delta_ns)) / 1e6 / @as(f64, @floatFromInt(measured_frames));
-        const startup_ms: f64 = if (self.first_present_ns == 0) 0 else
-            @as(f64, @floatFromInt(self.first_present_ns - self.init_ns)) / 1e6;
+        const cpu_ms_per_frame: f64 = if (measured_frames == 0) 0 else @as(f64, @floatFromInt(cpu_delta_ns)) / 1e6 / @as(f64, @floatFromInt(measured_frames));
+        const startup_ms: f64 = if (self.first_present_ns == 0) 0 else @as(f64, @floatFromInt(self.first_present_ns - self.init_ns)) / 1e6;
 
         var buf = std.ArrayList(u8).empty;
         defer buf.deinit(allocator);
         buf.print(allocator, "{{\"tool\":\"phantom\",\"frames\":{d},\"startup_ms\":{d:.3},\"cpu_ms_per_frame\":{d:.4},", .{ self.frames, startup_ms, cpu_ms_per_frame }) catch return;
         buf.print(allocator, "\"rss_peak_kb\":{d},\"rss_current_kb\":{d},", .{ peak_rss, current_rss }) catch return;
         buf.print(allocator, "\"frame_ms\":{{\"p50\":{d:.3},\"p95\":{d:.3},\"p99\":{d:.3},\"min\":{d:.3},\"max\":{d:.3}}},", .{ fp.p50, fp.p95, fp.p99, fp.min, fp.max }) catch return;
+        if (self.gpu_us.items.len == 0) {
+            buf.appendSlice(allocator, "\"gpu_us\":null,") catch return;
+        } else {
+            const gpu_sorted = allocator.dupe(f64, self.gpu_us.items) catch return;
+            defer allocator.free(gpu_sorted);
+            std.mem.sort(f64, gpu_sorted, {}, std.sort.asc(f64));
+            const gp50 = gpu_sorted[nearestIndex(gpu_sorted.len, 50)];
+            const gp95 = gpu_sorted[nearestIndex(gpu_sorted.len, 95)];
+            const gp99 = gpu_sorted[nearestIndex(gpu_sorted.len, 99)];
+            var gsum: f64 = 0;
+            for (gpu_sorted) |v| gsum += v;
+            const gmean = gsum / @as(f64, @floatFromInt(gpu_sorted.len));
+            buf.print(allocator, "\"gpu_us\":{{\"p50\":{d:.3},\"p95\":{d:.3},\"p99\":{d:.3},\"mean\":{d:.3},\"n\":{d}}},", .{ gp50, gp95, gp99, gmean, gpu_sorted.len }) catch return;
+        }
         if (lat_sorted.len == 0) {
             buf.appendSlice(allocator, "\"latency_ms\":null") catch return;
         } else {
@@ -224,6 +248,19 @@ test "percentiles: known series" {
     try std.testing.expectApproxEqAbs(@as(f64, 1.0), p.min, 0.001);
     try std.testing.expectApproxEqAbs(@as(f64, 11.0), p.max, 0.001);
     try std.testing.expectApproxEqAbs(@as(f64, 11.0), p.p99, 0.001);
+}
+
+test "metrics: gpu_us samples recorded only when enabled" {
+    var off = Metrics{};
+    defer off.deinit();
+    off.recordGpuUs(12.5);
+    try std.testing.expectEqual(@as(usize, 0), off.gpu_us.items.len);
+    var m = Metrics{ .enabled = true, .init_ns = 0 };
+    defer m.deinit();
+    m.recordGpuUs(10.0);
+    m.recordGpuUs(20.0);
+    try std.testing.expectEqual(@as(usize, 2), m.gpu_us.items.len);
+    try std.testing.expectApproxEqAbs(@as(f64, 20.0), m.gpu_us.items[1], 0.001);
 }
 
 test "metrics: disabled by default, records nothing" {
