@@ -4,6 +4,7 @@ layout(location = 0) in vec2 uv;
 layout(location = 1) in vec4 color;
 layout(location = 2) in vec4 aux1;
 layout(location = 3) in vec4 aux2;
+layout(location = 4) in vec4 clip;
 
 layout(set = 0, binding = 0) uniform sampler2D atlas; // R8 glyph coverage
 
@@ -19,6 +20,11 @@ float sdRoundBox(vec2 p, vec2 b, float r) {
 }
 
 void main() {
+    // Per-primitive clip (device pixels, gl_FragCoord is top-left origin in
+    // Vulkan): fragments outside the primitive's clip rect are discarded,
+    // so clipping/scrolling never breaks the single instanced draw.
+    vec2 fc = gl_FragCoord.xy;
+    if (fc.x < clip.x || fc.x >= clip.z || fc.y < clip.y || fc.y >= clip.w) discard;
     // SDF rounded-shadow rect: aux1 = (center.xy, half-size.xy), aux2 = (radius, blur, shadow alpha, drop-y)
     if (uv == vec2(2.0, 2.0)) {
         // Fragment coordinates use the same top-left origin as app pixels.
