@@ -487,3 +487,102 @@ pub fn contextMenu(ui: *ui_mod.Ui, anchor: layout.Rect, items: []const MenuItem)
     }
     return activated;
 }
+
+/// Row-label provider for `virtualList`: fills `buf` with the label for
+/// row `row` and returns the filled slice. Called only for visible rows
+/// (plus at most the selected row for semantics), so it may format from
+/// an index instead of materializing row strings.
+pub const RowProvider = struct {
+    ctx: *anyopaque,
+    label: *const fn (ctx: *anyopaque, row: u32, buf: []u8) []const u8,
+};
+
+/// O(visible) virtualized list over `row_count` rows (100k+ rows cost the
+/// same per frame as 10: only rows intersecting the viewport are labeled
+/// and drawn). `sel` is the selected row (-1 = none). Keyboard when
+/// focused: Up/Down step, PageUp/PageDown jump a viewport, Home/End go
+/// to the ends; the viewport scrolls to keep the selection visible.
+/// Mouse wheel scrolls when hovered; clicking a row selects it.
+pub fn virtualList(ui: *ui_mod.Ui, w: f32, h_px: f32, row_count: u32, sel: *i32, provider: RowProvider) !void {
+    const id = ui.next_id;
+    ui.next_id += 1;
+    const st = try ui.wstate(id, .{ .vlist = .{ .sel = sel.* } });
+    const lh = lineH(ui);
+    const n = try ui.newNode();
+    n.id = id;
+    n.w = .{ .fixed = w };
+    n.h = .{ .fixed = h_px };
+    try ui.current().addChild(ui.allocator(), n);
+
+    const kb = ui.beginFocusable(id);
+    st.vlist.sel = sel.*;
+    if (kb.focused and row_count > 0) {
+        const last: i32 = @intCast(row_count - 1);
+        const page: i32 = @max(1, @as(i32, @intFromFloat(@floor(h_px / lh))));
+        if (ui.kb_arrow_up) st.vlist.sel = @max(0, st.vlist.sel - 1);
+        if (ui.kb_arrow_down) st.vlist.sel = @min(last, st.vlist.sel + 1);
+        for (ui.events) |e| {
+            if (e != .key) continue;
+            const k = e.key;
+            if (!k.pressed) continue;
+            switch (k.key) {
+                .page_up => st.vlist.sel = @max(0, st.vlist.sel - page),
+                .page_down => st.vlist.sel = @min(last, st.vlist.sel + page),
+                .home => st.vlist.sel = 0,
+                .end => st.vlist.sel = last,
+                else => {},
+            }
+        }
+        if (st.vlist.sel < 0) st.vlist.sel = 0;
+    }
+    const prev = ui.prev_rects.get(id) orelse zero_rect;
+    if (prev.w > 0) {
+        if (prev.contains(ui.mouse_x, ui.mouse_y)) {
+            for (ui.events) |e| {
+                if (e == .wheel and e.wheel.dy != 0) st.vlist.scroll -= e.wheel.dy * lh * 3;
+            }
+        }
+        const content_h = @as(f32, @floatFromInt(row_count)) * lh;
+        const max_scroll = @max(0, content_h - (prev.h - 4));
+        st.vlist.scroll = std.math.clamp(st.vlist.scroll, 0, max_scroll);
+        // Keep the selection visible after keyboard/programmatic changes.
+        if (st.vlist.sel >= 0) {
+            const sel_y = @as(f32, @floatFromInt(st.vlist.sel)) * lh;
+            if (sel_y < st.vlist.scroll) st.vlist.scroll = sel_y;
+            if (sel_y + lh > st.vlist.scroll + (prev.h - 4)) st.vlist.scroll = sel_y + lh - (prev.h - 4);
+            st.vlist.scroll = std.math.clamp(st.vlist.scroll, 0, max_scroll);
+        }
+        try ui.addRect(prev, C.COLOR_PANEL);
+        // O(visible): jump straight to the first row under the scroll
+        // offset; never iterate rows outside the viewport.
+        const first: u32 = @intFromFloat(@floor(st.vlist.scroll / lh));
+        var lbuf: [128]u8 = undefined;
+        var row: u32 = first;
+        while (row < row_count) : (row += 1) {
+            const ry = prev.y + 2 + @as(f32, @floatFromInt(row)) * lh - st.vlist.scroll;
+            if (ry + lh < prev.y + 2) continue;
+            if (ry > prev.y + prev.h - 2) break;
+            const r = layout.Rect{ .x = prev.x + 2, .y = ry, .w = prev.w - 4, .h = lh };
+            const is_sel = @as(i32, @intCast(row)) == st.vlist.sel;
+            try ui.addRect(r, if (is_sel) C.COLOR_BUTTON_ACTIVE else C.COLOR_BUTTON);
+            const text = provider.label(provider.ctx, row, &lbuf);
+            // Own the label for this frame (provider buffer is reused).
+            try ui.addText(r.x + 6, r.y + ascent(ui) * 0.8, try ui.allocator().dupe(u8, text), if (is_sel) C.COLOR_VOID else C.COLOR_TEXT);
+            if (ui.mouse_pressed and r.contains(ui.mouse_x, ui.mouse_y)) {
+                st.vlist.sel = @intCast(row);
+                ui.focus_index = kb.pos;
+            }
+        }
+    }
+    sel.* = st.vlist.sel;
+    var sel_buf: [128]u8 = undefined;
+    const sel_text: []const u8 = if (st.vlist.sel >= 0 and st.vlist.sel < @as(i32, @intCast(row_count)))
+        provider.label(provider.ctx, @intCast(st.vlist.sel), &sel_buf)
+    else
+        "";
+    n.sem = .{
+        .role = .list,
+        .value = try ui.allocator().dupe(u8, sel_text),
+        .actions = layout.Action.focus | layout.Action.set_value,
+    };
+}
