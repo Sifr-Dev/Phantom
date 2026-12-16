@@ -71,8 +71,12 @@ pub const Ui = struct {
     // Captured at the end of the textInput widget each frame when focused.
 
     /// Per-frame accessibility ledger (roles/names/states/bounds). Rebuilt at
-    /// end(); two snapshots are retained. There is no AT-SPI bridge yet.
+    /// end() only when `a11y_enabled` (PHANTOM_A11Y_DUMP set at init, or
+    /// setA11yEnabled(true)); when disabled the ledger is not rebuilt and
+    /// entries stay stale — the dump is the only in-tree consumer. Two
+    /// snapshots are retained while enabled. There is no AT-SPI bridge yet.
     semantics: semantics_mod.Ledger,
+    a11y_enabled: bool = false,
     /// Accessible name of the top-level window node.
     window_name: []const u8 = "",
 
@@ -91,6 +95,8 @@ pub const Ui = struct {
     pub const StateEntry = struct { id: u32, state: WidgetState };
 
     pub fn init(base: std.mem.Allocator, atlas: *atlas_mod.TextAtlas) Ui {
+        const a11y_env = std.c.getenv("PHANTOM_A11Y_DUMP");
+        const a11y_on = if (a11y_env) |p| std.mem.span(p).len > 0 else false;
         return .{
             .motion = motion_mod.Motion.init(base),
             .arena = std.heap.ArenaAllocator.init(base),
@@ -101,7 +107,13 @@ pub const Ui = struct {
             .prev_rects = std.AutoHashMap(u32, layout.Rect).init(base),
             .states = .empty,
             .semantics = semantics_mod.Ledger.init(base),
+            .a11y_enabled = a11y_on,
         };
+    }
+
+    /// Enable/disable per-frame semantics rebuilds (see `a11y_enabled`).
+    pub fn setA11yEnabled(self: *Ui, enabled: bool) void {
+        self.a11y_enabled = enabled;
     }
 
     pub fn deinit(self: *Ui) void {
@@ -402,8 +414,10 @@ pub const Ui = struct {
         }
         _ = self.stack.pop(); // root
         layout.layout(self.root, .{ .x = 0, .y = 0, .w = self.frame_w, .h = self.frame_h });
-        try self.semantics.rebuild(self.root, self.frame_w, self.frame_h, self.scale, self.kb_focus_id);
-        self.dumpSemantics();
+        if (self.a11y_enabled) {
+            try self.semantics.rebuild(self.root, self.frame_w, self.frame_h, self.scale, self.kb_focus_id);
+            self.dumpSemantics();
+        }
         // onFrame-time widget draws currently sit in self.cmds; we need
         // panel/button backgrounds BELOW them. Stash, emit backgrounds,
         // then the widget cmds, then the foreground.

@@ -44,6 +44,10 @@ pub const TextAtlas = struct {
     /// Set when a glyph is rasterized after the atlas texture was uploaded;
     /// the runtime re-uploads when set.
     dirty: bool = false,
+    /// Dirty atlas rows [dirty_y0, dirty_y1) since the last upload/clear.
+    /// Tracked for partial (dirty-region) GPU uploads; empty when equal.
+    dirty_y0: u32 = 0,
+    dirty_y1: u32 = 0,
 
     pub fn init(allocator: std.mem.Allocator, font_data: []const u8, px_size: f32) !TextAtlas {
         const f = try font.Font.load(font_data);
@@ -100,8 +104,23 @@ pub const TextAtlas = struct {
         return null;
     }
 
+    /// Rows dirtied since the last clear (for partial GPU uploads).
+    pub fn dirtyRegion(self: *const TextAtlas) struct { y0: u32, y1: u32 } {
+        return .{ .y0 = self.dirty_y0, .y1 = self.dirty_y1 };
+    }
+
+    /// Mark the atlas clean after its dirty region has been uploaded.
+    pub fn clearDirty(self: *TextAtlas) void {
+        self.dirty = false;
+        self.dirty_y0 = 0;
+        self.dirty_y1 = 0;
+    }
+
     /// Get (rasterizing and packing on miss) the atlas entry for a codepoint.
+    /// Cache-first: a hit avoids the per-call cmap lookup entirely (this is
+    /// the hot path for steady-state text layout).
     pub fn glyph(self: *TextAtlas, cp: u32) !GlyphInfo {
+        if (self.cache.get(cp)) |g| return g;
         var active_font = &self.font;
         var active_scale = self.scale;
         var gid = try self.font.glyphIndex(cp);
@@ -174,6 +193,8 @@ pub const TextAtlas = struct {
                 const dst = self.atlas[@as(usize, self.shelf_y + @as(u32, @intCast(row))) * self.atlas_w + self.shelf_x ..][0..w];
                 @memcpy(dst, src);
             }
+            if (self.dirty_y1 == 0 or self.shelf_y < self.dirty_y0) self.dirty_y0 = self.shelf_y;
+            self.dirty_y1 = @max(self.dirty_y1, self.shelf_y + h);
             self.shelf_x += w + 1;
         } else {
             info.bearing_x = 0;
@@ -207,17 +228,20 @@ pub const TextAtlas = struct {
         while (cp <= last) : (cp += 1) {
             _ = self.glyph(cp) catch {}; // skip unmappable codepoints
         }
-        self.dirty = false; // everything baked is in the CPU atlas already
+        self.clearDirty(); // everything baked is in the CPU atlas already
     }
 
     /// Width of a string in px at this atlas size (sum of advances).
     pub fn measure(self: *TextAtlas, text: []const u8) !f32 {
         if (shape.available()) {
-            if (shape.shape(self.allocator, self.font_data, self.font.units_per_em, text) catch null) |glyphs| {
-                defer self.allocator.free(glyphs);
+            // Borrowed scratch: consumed (summed) immediately, no alloc.
+            if (shape.shapeBorrowed(self.font_data, self.font.units_per_em, text) catch null) |glyphs| {
                 var all_ok = true;
                 for (glyphs) |g| {
-                    if (g.id == 0) { all_ok = false; break; }
+                    if (g.id == 0) {
+                        all_ok = false;
+                        break;
+                    }
                 }
                 if (all_ok) {
                     var w: f32 = 0;
@@ -307,11 +331,14 @@ pub const TextAtlas = struct {
     /// (x, baseline) in pixels, y-down. color is 0xAARRGGBB.
     pub fn drawText(self: *TextAtlas, fb: []u32, fb_w: u32, fb_h: u32, x: f32, baseline: f32, text: []const u8, color: u32) !void {
         if (shape.available()) {
-            if (shape.shape(self.allocator, self.font_data, self.font.units_per_em, text) catch null) |glyphs| {
-                defer self.allocator.free(glyphs);
+            // Borrowed scratch: consumed immediately below, no alloc.
+            if (shape.shapeBorrowed(self.font_data, self.font.units_per_em, text) catch null) |glyphs| {
                 var all_ok = true;
                 for (glyphs) |sg| {
-                    if (sg.id == 0) { all_ok = false; break; }
+                    if (sg.id == 0) {
+                        all_ok = false;
+                        break;
+                    }
                 }
                 if (all_ok) {
                     var pen = x;
