@@ -9,6 +9,7 @@ const std = @import("std");
 const wayland = @import("../os/linux/wayland/wayland_client.zig");
 const device = @import("../gpu/vulkan/device.zig");
 const swapchain_mod = @import("../gpu/vulkan/swapchain.zig");
+const backend_mod = @import("../gpu/backend.zig");
 const text_gpu = @import("../gpu/vulkan/text.zig");
 const atlas_mod = @import("../ui/text/atlas.zig");
 const text_shape = @import("../ui/text/shape.zig");
@@ -940,7 +941,7 @@ pub const Runtime = struct {
         self.width = w;
         self.height = h;
         if (self.swapchain) |sc| {
-            sc.recreate(&self.vk, &self.dev, w, h) catch {
+            backend_mod.waylandSurface(sc).recreate(&self.vk, &self.dev, w, h) catch {
                 std.debug.print("phantom: swapchain recreate failed, falling back to shm present\n", .{});
                 sc.deinit(&self.vk, &self.dev);
                 std.heap.page_allocator.destroy(sc);
@@ -1552,13 +1553,13 @@ pub const Runtime = struct {
                         self.gt.?.renderPresent(&self.vk, &self.dev, self.quads_buf[0..n], self.swapchain.?) catch |e| blk: {
                             if (std.c.getenv("PHANTOM_DEBUG_QUADS") != null) std.debug.print("phantom: renderPresent error: {s}\n", .{@errorName(e)});
                             if (e == error.OutOfDate) {
-                                self.swapchain.?.recreate(&self.vk, &self.dev, self.width, self.height) catch {};
+                                backend_mod.waylandSurface(self.swapchain.?).recreate(&self.vk, &self.dev, self.width, self.height) catch {};
                             } else if ((e == error.PresentFailed or e == error.QueueSubmitFailed or e == error.AcquireFailed) and self.vk.vkDeviceWaitIdle(self.dev.device) != device.VK_SUCCESS) {
                                 std.debug.print("phantom: device lost ({s}); recovering\n", .{@errorName(e)});
                                 self.recoverDevice() catch |re| std.debug.print("phantom: device recovery failed: {s}\n", .{@errorName(re)});
                                 if (self.gt != null and self.swapchain != null) {
                                     self.gt.?.renderPresent(&self.vk, &self.dev, self.quads_buf[0..n], self.swapchain.?) catch |e2| {
-                                        if (e2 == error.OutOfDate) self.swapchain.?.recreate(&self.vk, &self.dev, self.width, self.height) catch {};
+                                        if (e2 == error.OutOfDate) backend_mod.waylandSurface(self.swapchain.?).recreate(&self.vk, &self.dev, self.width, self.height) catch {};
                                     };
                                 }
                             }

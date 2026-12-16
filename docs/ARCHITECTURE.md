@@ -11,6 +11,7 @@
 | `src/gpu/vulkan/frame.zig` | Offscreen graphics pipeline (fullscreen triangle, push-constant fragment shader) to `vkCmdCopyImageToBuffer` and a host-visible buffer. Exact-pixel tested. |
 | `src/gpu/vulkan/text.zig` | Text and UI pipeline: host-visible vertex buffer (position, uv and rgba per vertex), device-local R8 atlas texture with sampler and descriptor set, graphics pipeline, and the same copy-to-host path. |
 | `src/gpu/vulkan/swapchain.zig` | `VK_KHR_wayland_surface` swapchain for direct presentation to the compositor. Recreated on resize or `VK_ERROR_OUT_OF_DATE_KHR`. |
+| `src/gpu/backend.zig` | Portable seams: `RenderBackend` (flat `Primitive` slice → single-pass submission, atlas queue, GPU-time readout) and `PlatformSurface` (acquire/present/recreate/size) vtables, with Vulkan/Wayland adapters. Future Metal/X11 backends consume the same Primitive slice. |
 | `src/gpu/vulkan/*.vert` / `*.frag` | GLSL 450 sources, compiled to SPIR-V 1.0 with `glslc -O`, validated with `spirv-val`, embedded with `@embedFile`. Fragment shaders store BGRA so host bytes are wl_shm ARGB8888 directly. |
 | `src/ui/text/font.zig` | From-zero SFNT parser: table directory, cmap formats 4 and 12, loca and glyf (simple and composite glyphs), head, hhea and hmtx. |
 | `src/ui/text/raster.zig` | Adaptive quadratic Bezier flattening, scanline nonzero-winding fill, four vertical subsamples with exact horizontal coverage, 8-bit output coverage. |
@@ -128,8 +129,10 @@ opts into a runtime-owned external file.
 `PHANTOM_FORCE_SOFTWARE=1 PHANTOM_DUMP_FRAME=<frame.ppm> PHANTOM_MAX_FRAMES=3`
 produces a deterministic software frame on the same machine and font.
 `zig build snapshot` regenerates the frame and checks it against
-`tests/golden/hello.sha256`. The committed golden was recorded against an earlier
-render and does not match the current frame, so the gate reports `SNAP_FAIL`; it
-is a local gate, not a headless CI step. If you change the font, rasterizer or
+`tests/golden/hello.sha256`. The committed golden was re-recorded against the
+current render at this compositor's 944×1026 size and the gate reports
+`SNAP_OK` (verified locally on the Ryzen 7 7435HS host, including after the
+SSBO mega-shader change — the software rasterizer path is unchanged); it is a
+local gate, not a headless CI step. If you change the font, rasterizer or
 theme defaults, regenerate it with `snapdiff write`, inspect the frame, and
 record the intentional visual change before committing.

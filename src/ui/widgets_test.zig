@@ -512,3 +512,63 @@ test "listView: scrollbar renders with thumb; drag moves scroll" {
     try std.testing.expect(r_small.w > 0);
     std.debug.print("WIDGET_SCROLLBAR_OK track+thumb+drag max_y={d:.1}\n", .{max_y});
 }
+
+test "virtualList: 100k rows label only visible rows, keyboard navigates" {
+    const s = try setup();
+    defer std.testing.allocator.free(s.data);
+    defer std.testing.allocator.destroy(s.ui);
+    defer s.ui.deinit();
+    defer std.testing.allocator.destroy(s.at);
+    defer s.at.deinit();
+    const ui = s.ui;
+    const Counter = struct {
+        calls: u32 = 0,
+        fn label(ctx: *anyopaque, row: u32, buf: []u8) []const u8 {
+            const c: *@This() = @ptrCast(@alignCast(ctx));
+            c.calls += 1;
+            return std.fmt.bufPrint(buf, "row {d}", .{row}) catch "?";
+        }
+    };
+    var counter = Counter{};
+    const provider = widgets.RowProvider{ .ctx = &counter, .label = Counter.label };
+    const ROWS: u32 = 100_000;
+    var sel: i32 = -1;
+    // frame 1: establish rect (no selection)
+    try ui.begin(400, 300, 0, 0, false, false, 1.0);
+    try widgets.virtualList(ui, 300, 120, ROWS, &sel, provider);
+    try ui.end();
+    const r = ui.widgetRect(1).?;
+    try std.testing.expect(r.w > 0 and r.h > 0);
+    // visible rows at 120px / ~28px line height is ~5; provider must not
+    // be called for all 100k rows.
+    const frame1_calls = counter.calls;
+    try std.testing.expect(frame1_calls <= 12);
+    // frame 2: keyboard down x2 + page_down + end via events (focus is the
+    // first/only focusable; begin() sets kb flags from events).
+    const evs = [_]input.Event{
+        keyEvent(108, true), // down (evdev KEY_DOWN)
+        keyEvent(108, true),
+        keyEvent(109, true), // page_down
+        keyEvent(107, true), // end
+    };
+    try ui.begin(400, 300, 0, 0, false, false, 1.0);
+    ui.events = &evs;
+    counter.calls = 0;
+    try widgets.virtualList(ui, 300, 120, ROWS, &sel, provider);
+    try ui.end();
+    try std.testing.expectEqual(@as(i32, 99999), sel);
+    try std.testing.expect(counter.calls <= 12);
+    // frame 3: home returns to first row; label content is per-row owned.
+    const ev_home = [_]input.Event{keyEvent(102, true)};
+    try ui.begin(400, 300, 0, 0, false, false, 1.0);
+    ui.events = &ev_home;
+    try widgets.virtualList(ui, 300, 120, ROWS, &sel, provider);
+    try ui.end();
+    try std.testing.expectEqual(@as(i32, 0), sel);
+    var saw_row0 = false;
+    for (ui.drawCmds()) |c| {
+        if (c == .text and std.mem.eql(u8, c.text.str, "row 0")) saw_row0 = true;
+    }
+    try std.testing.expect(saw_row0);
+    std.debug.print("WIDGET_VLIST_OK rows=100000 frame1_calls={d} sel_end=99999 home=0\n", .{frame1_calls});
+}

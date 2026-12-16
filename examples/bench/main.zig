@@ -6,6 +6,7 @@
 //!              and Qt6 reference programs in tools/bench/ draw the same grid)
 //!   boxes      600 moving, color-cycling rects with shadows
 //!   dashboard  12 cards: title, big number, progress bar     (4x3)
+//!   vlist      virtualized list over 100_000 rows (O(visible) per frame)
 //!
 //! Protocol per invocation: `--warmup N` frames ignored, then `--frames M`
 //! measured frames, `--repeats R` repeats. The framework (with
@@ -21,7 +22,7 @@
 const std = @import("std");
 const phantom = @import("phantom");
 
-const Scene = enum { text, labels, boxes, dashboard };
+const Scene = enum { text, labels, boxes, dashboard, vlist };
 
 const WinW: f32 = 1120;
 const WinH: f32 = 640;
@@ -37,6 +38,8 @@ pub const Bench = struct {
     /// runtime measures queue→present latency for the harness when
     /// PHANTOM_METRICS_JSON is set.
     post_every: u64 = 0,
+    /// Selected row for the vlist scene (100k rows).
+    vlist_sel: i32 = -1,
 
     pub fn onEvent(self: *Bench, rt: *phantom.runtime.Runtime, ev: phantom.input.Event) void {
         switch (ev) {
@@ -58,6 +61,7 @@ pub const Bench = struct {
             .labels => try sceneLabels(u, f, rt),
             .boxes => try sceneBoxes(u, f, rt),
             .dashboard => try sceneDashboard(u, f, rt),
+            .vlist => try sceneVlist(u, f, rt, &self.vlist_sel),
         }
         if (self.post_every != 0 and f >= self.warmup and (f - self.warmup) % self.post_every == 0) {
             try rt.postEvent(.{ .mouse_move = .{ .x = 1, .y = 1 } });
@@ -189,11 +193,32 @@ fn hsv(h_in: u64, s: f32, v: f32) [3]u8 {
     };
 }
 
+const VLIST_ROWS: u32 = 100_000;
+var vlist_marker: u8 = 0;
+
+fn vlistLabel(ctx: *anyopaque, row: u32, buf: []u8) []const u8 {
+    _ = ctx;
+    return std.fmt.bufPrint(buf, "row {d}", .{row}) catch "?";
+}
+
+/// Virtualized list over 100_000 rows: per-frame cost is O(visible rows),
+/// independent of row count. Selection advances one row per frame so the
+/// viewport scrolls continuously through the dataset.
+fn sceneVlist(u: *phantom.ui.Ui, f: u64, rt: *phantom.runtime.Runtime, sel: *i32) !void {
+    _ = rt;
+    try u.panel(.{ .fixed = WinW }, .{ .fixed = WinH }, 8, 4);
+    try u.label("virtual list: 100000 rows", phantom.ui.COLOR_TEXT_DIM);
+    sel.* = @intCast(f % VLIST_ROWS);
+    try phantom.widgets.virtualList(u, WinW - 24, 480, VLIST_ROWS, sel, .{ .ctx = &vlist_marker, .label = vlistLabel });
+    u.endPanel();
+}
+
 fn parseScene(s: []const u8) ?Scene {
     if (std.mem.eql(u8, s, "text")) return .text;
     if (std.mem.eql(u8, s, "labels")) return .labels;
     if (std.mem.eql(u8, s, "boxes")) return .boxes;
     if (std.mem.eql(u8, s, "dashboard")) return .dashboard;
+    if (std.mem.eql(u8, s, "vlist")) return .vlist;
     return null;
 }
 

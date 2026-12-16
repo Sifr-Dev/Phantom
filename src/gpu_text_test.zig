@@ -188,6 +188,52 @@ test "GPU text: atlas upload + glyph quad renders exact pixels" {
     std.debug.print("GPU_TEXT_PPM .zig-cache/tmp/{s}/gpu-text.ppm {d}x{d}\n", .{ tmp.sub_path, W, H });
 }
 
+test "GPU Primitive-direct submission matches Quad submission" {
+    const W: u32 = 80;
+    const H: u32 = 60;
+    const atlas_size: u32 = 16;
+    var atlas: [atlas_size * atlas_size]u8 = @splat(0);
+    atlas[0] = 255;
+    var vk = device.load() catch |e| {
+        std.debug.print("GPU_SKIP prim-direct: {s}\n", .{@errorName(e)});
+        return;
+    };
+    var dev: device.Device = .{};
+    device.createDevice(&vk, &dev) catch |e| {
+        std.debug.print("GPU_SKIP prim-direct: createDevice {s}\n", .{@errorName(e)});
+        return;
+    };
+    var gt = try text.GpuText.init(&vk, &dev, W, H, atlas_size, atlas_size);
+    defer gt.deinitSoft(&vk, &dev);
+    try gt.uploadAtlas(&vk, &dev, &atlas);
+    const prim = text.Primitive{
+        .rect = .{ 10, 10, 40, 30 },
+        .uv = .{ 0, 0, 0, 0 },
+        .color = .{ 0.8, 0.4, 0.2, 1 },
+        .aux1 = .{ 0, 0, 0, 0 },
+        .aux2 = .{ 0, 0, 0, 0 },
+        .clip = .{ 0, 0, W, H },
+    };
+    try gt.renderPrimitives(&vk, &dev, &.{prim});
+    const px = gt.pixels();
+    const o = (20 * W + 30) * 4;
+    // Solid rect color (R,G,B)=(0.8,0.4,0.2)*255 stored BGRA.
+    try std.testing.expectEqual(@as(u8, 51), px[o + 0]);
+    try std.testing.expectEqual(@as(u8, 102), px[o + 1]);
+    try std.testing.expectEqual(@as(u8, 204), px[o + 2]);
+    // Clipped primitive: clip rect covering only the left half discards
+    // the right half in-shader.
+    var clipped = prim;
+    clipped.clip = .{ 0, 0, 25, H };
+    try gt.renderPrimitives(&vk, &dev, &.{clipped});
+    const px2 = gt.pixels();
+    // x=30 is outside clip x1=25 -> discarded -> void byte2 (R) = 4.
+    try std.testing.expectEqual(@as(u8, 4), px2[o + 2]);
+    // x=15 is inside the clip -> still the solid color (byte2 = 204).
+    try std.testing.expectEqual(@as(u8, 204), px2[(20 * W + 15) * 4 + 2]);
+    std.debug.print("GPU_PRIM_DIRECT_OK\n", .{});
+}
+
 test "GPU and software render the same quads within a small tolerance" {
     const W: u32 = 160;
     const H: u32 = 96;
