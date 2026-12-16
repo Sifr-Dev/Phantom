@@ -347,9 +347,11 @@ pub const Swapchain = struct {
             .pResults = null,
         };
         const rc = vk.vkQueuePresentKHR(dev.queue, &present_info);
-        // Queue retirement waits for the present operation before semaphore
-        // reuse or destruction. GPU rendering itself remains asynchronous.
-        _ = vk.vkQueueWaitIdle(dev.queue);
+        // No vkQueueWaitIdle here: the render semaphore signals this present,
+        // and the caller's per-frame fence wait (before the slot's buffers
+        // are rewritten and its semaphores reused two frames later) is the
+        // retirement point. Waiting idle here serialized CPU behind the
+        // GPU + compositor and doubled the measured frame interval.
         self.frame_index += 1;
         if (rc == d.VK_ERROR_OUT_OF_DATE_KHR or rc == d.VK_SUBOPTIMAL_KHR)
             return error.OutOfDate;
