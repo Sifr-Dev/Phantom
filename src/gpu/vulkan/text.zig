@@ -752,8 +752,11 @@ pub const GpuText = struct {
         self.last_gpu_us = @as(f64, @floatFromInt(ticks[1] - ticks[0])) * @as(f64, self.timestamp_period_ns) / 1000.0;
     }
 
-    fn resetTimestamps(self: *GpuText, vk: *Vulkan, dev: *const Device) void {
-        if (self.query_pool) |qp| vk.vkResetQueryPool(dev.device, qp, 0, 2);
+    /// Record the query reset inside the current command buffer (must be
+    /// called after vkBeginCommandBuffer). The in-command form is used
+    /// because lavapipe's host vkResetQueryPool dispatch is null.
+    fn resetTimestamps(self: *GpuText, vk: *Vulkan) void {
+        if (self.query_pool) |qp| vk.vkCmdResetQueryPool(self.cmd, qp, 0, 2);
     }
 
     fn writeTimestamp(self: *GpuText, vk: *Vulkan, index: u32, stage: u32) void {
@@ -803,7 +806,14 @@ pub const GpuText = struct {
             .image = self.atlas_image,
             .subresourceRange = subrange,
         };
-        vk.vkCmdPipelineBarrier(self.cmd, d.VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, d.VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, null, 0, null, 1, @ptrCast(&b1));
+        // Re-uploads read the atlas from the fragment shader, so the source
+        // stage must be FRAGMENT (TOP_OF_PIPE supports no access types;
+        // validation VUID-02819). First upload has no prior access.
+        const b1_src_stage: u32 = if (self.atlas_layout == d.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+            d.VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT
+        else
+            d.VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
+        vk.vkCmdPipelineBarrier(self.cmd, b1_src_stage, d.VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, null, 0, null, 1, @ptrCast(&b1));
         const copy = d.VkBufferImageCopy{
             .bufferOffset = 0,
             .bufferRowLength = 0,
@@ -982,7 +992,6 @@ pub const GpuText = struct {
         const sc_image = swap.images[image_index];
         const sc_framebuffer = swap.framebuffers[image_index];
 
-        self.resetTimestamps(vk, dev);
         const begin_info = d.VkCommandBufferBeginInfo{
             .sType = d.VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
             .pNext = null,
@@ -991,6 +1000,7 @@ pub const GpuText = struct {
         };
         if (vk.vkBeginCommandBuffer(self.cmd, &begin_info) != d.VK_SUCCESS)
             return error.BeginCommandBufferFailed;
+        self.resetTimestamps(vk);
         self.writeTimestamp(vk, 0, d.VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT);
         try self.recordCommand(vk, sc_image, swap.render_pass, sc_framebuffer, n_verts, self.dump_frame, d.VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
         self.writeTimestamp(vk, 1, d.VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
@@ -1036,7 +1046,6 @@ pub const GpuText = struct {
             return error.ResetFenceFailed;
         const n_verts = try self.fillVertices(quads);
 
-        self.resetTimestamps(vk, dev);
         const begin_info = d.VkCommandBufferBeginInfo{
             .sType = d.VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
             .pNext = null,
@@ -1046,6 +1055,7 @@ pub const GpuText = struct {
         if (vk.vkBeginCommandBuffer(self.cmd, &begin_info) != d.VK_SUCCESS)
             return error.BeginCommandBufferFailed;
 
+        self.resetTimestamps(vk);
         self.writeTimestamp(vk, 0, d.VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT);
         try self.recordCommand(vk, self.image, self.render_pass, self.framebuffer, n_verts, true, d.VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
         self.writeTimestamp(vk, 1, d.VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);

@@ -978,7 +978,11 @@ pub const Vulkan = struct {
     vkGetPhysicalDeviceProperties: *const fn (VkPhysicalDevice, *VkPhysicalDeviceProperties) callconv(.c) void,
     vkCreateQueryPool: *const fn (VkDevice, *const VkQueryPoolCreateInfo, ?*const anyopaque, *VkQueryPool) callconv(.c) VkResult,
     vkDestroyQueryPool: *const fn (VkDevice, VkQueryPool, ?*const anyopaque) callconv(.c) void,
-    vkResetQueryPool: *const fn (VkDevice, VkQueryPool, u32, u32) callconv(.c) void,
+    // NOTE: vkCmdResetQueryPool (the command-buffer form), not the host
+    // vkResetQueryPool: lavapipe's dispatch entry for the host form is
+    // null and the loader trampoline segfaults (reproduced locally with
+    // a C probe; vkGetDeviceProcAddr returns NULL there).
+    vkCmdResetQueryPool: *const fn (VkCommandBuffer, VkQueryPool, u32, u32) callconv(.c) void,
     vkCmdWriteTimestamp: *const fn (VkCommandBuffer, u32, VkQueryPool, u32) callconv(.c) void,
     vkGetQueryPoolResults: *const fn (VkDevice, VkQueryPool, u32, u32, usize, *anyopaque, u64, u32) callconv(.c) VkResult,
 };
@@ -1081,7 +1085,7 @@ pub fn load() !Vulkan {
     const get_physical_device_properties = std.c.dlsym(handle, "vkGetPhysicalDeviceProperties") orelse return error.DlsymFailed;
     const create_query_pool = std.c.dlsym(handle, "vkCreateQueryPool") orelse return error.DlsymFailed;
     const destroy_query_pool = std.c.dlsym(handle, "vkDestroyQueryPool") orelse return error.DlsymFailed;
-    const reset_query_pool = std.c.dlsym(handle, "vkResetQueryPool") orelse return error.DlsymFailed;
+    const reset_query_pool = std.c.dlsym(handle, "vkCmdResetQueryPool") orelse return error.DlsymFailed;
     const cmd_write_timestamp = std.c.dlsym(handle, "vkCmdWriteTimestamp") orelse return error.DlsymFailed;
     const get_query_pool_results = std.c.dlsym(handle, "vkGetQueryPoolResults") orelse return error.DlsymFailed;
     const destroy_render_pass = std.c.dlsym(handle, "vkDestroyRenderPass") orelse return error.DlsymFailed;
@@ -1182,7 +1186,7 @@ pub fn load() !Vulkan {
         .vkGetPhysicalDeviceProperties = @ptrCast(get_physical_device_properties),
         .vkCreateQueryPool = @ptrCast(create_query_pool),
         .vkDestroyQueryPool = @ptrCast(destroy_query_pool),
-        .vkResetQueryPool = @ptrCast(reset_query_pool),
+        .vkCmdResetQueryPool = @ptrCast(reset_query_pool),
         .vkCmdWriteTimestamp = @ptrCast(cmd_write_timestamp),
         .vkGetQueryPoolResults = @ptrCast(get_query_pool_results),
         .vkDestroyRenderPass = @ptrCast(destroy_render_pass),
