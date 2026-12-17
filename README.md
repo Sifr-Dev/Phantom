@@ -1,16 +1,6 @@
 # Phantom
 
-A zero-dependency, Vulkan-native Linux application framework written from scratch in Zig.
-
-<p>
-  <a href="https://github.com/Sifr-Dev/Phantom/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Sifr-Dev/Phantom/actions/workflows/ci.yml/badge.svg"></a>
-  <img alt="Zig 0.17.1" src="https://img.shields.io/badge/ZIG-0.17.1-ffb86b?logo=zig&logoColor=white">
-  <img alt="208 tests passed with the VT performance gate skipped" src="https://img.shields.io/badge/TESTS-208_passed_performance_gate_skipped-39c5cf">
-  <img alt="License: MIT" src="https://img.shields.io/badge/LICENSE-MIT-2ea043">
-  <img alt="Linux x86_64" src="https://img.shields.io/badge/LINUX-x86__64-58a6ff?logo=linux&logoColor=white">
-</p>
-
-<p align="center"><img src="https://raw.githubusercontent.com/Sifr-Dev/phantom/main/.github/banner.svg" alt="Phantom" width="72" height="72"></p>
+A zero-dependency, Vulkan-native Linux application framework written from scratch in Zig (`0.17.1`, `v0.3.0-rc.2`, 208 tests).
 
 <p>
   <sub><a href="README.ar.md">العربية</a> · <strong>English</strong></sub>
