@@ -310,4 +310,4 @@ Check that the asset exists on the [Releases page](https://github.com/Sifr-Dev/P
 
 ## License
 
-MIT. See `LICENSE`. Copyright (c) 2026 Mohamed Salahy.
+MIT. See `LICENSE`. Copyright (c) 2026 Mohamed Salahi.
