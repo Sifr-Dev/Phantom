@@ -2,6 +2,8 @@
 
 A zero-dependency, Vulkan-native Linux application framework written from scratch in Zig (`0.17.1`, `v0.3.0-rc.2`, 208 tests).
 
+<p align="center"><img src=".github/banner.svg" alt="Phantom" width="72" height="72"></p>
+
 <p>
   <sub><a href="README.ar.md">العربية</a> · <strong>English</strong></sub>
 </p>
