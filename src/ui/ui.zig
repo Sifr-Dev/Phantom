@@ -73,7 +73,7 @@ pub const Ui = struct {
     /// Per-frame accessibility ledger (roles/names/states/bounds). Rebuilt at
     /// end() only when `a11y_enabled` (PHANTOM_A11Y_DUMP set at init, or
     /// setA11yEnabled(true)); when disabled the ledger is not rebuilt and
-    /// entries stay stale — the dump is the only in-tree consumer. Two
+    /// entries stay stale - the dump is the only in-tree consumer. Two
     /// snapshots are retained while enabled. There is no AT-SPI bridge yet.
     semantics: semantics_mod.Ledger,
     a11y_enabled: bool = false,

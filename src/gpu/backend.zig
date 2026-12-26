@@ -3,7 +3,7 @@
 //! `RenderBackend` is the single-pass submission contract: a flat
 //! `text.Primitive` slice (the same std430 layout the Vulkan SSBO uses)
 //! goes in, one instanced draw comes out. A future Metal or X11 backend
-//! consumes the identical slice — primitives are backend-neutral data
+//! consumes the identical slice - primitives are backend-neutral data
 //! (device-pixel rects/uvs/colors/clips), only presentation differs.
 //! `PlatformSurface` abstracts acquire/present/recreate of the window
 //! surface; the Wayland+Vulkan swapchain is today's only implementation.

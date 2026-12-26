@@ -74,7 +74,7 @@ pub fn available() bool {
 
 /// Cached hb_font for one (font_data pointer, length, units) key. The blob
 /// references caller memory read-only (hb_blob_create default mode), so
-/// `font_data` must outlive its shaping use and not be mutated — true for
+/// `font_data` must outlive its shaping use and not be mutated - true for
 /// the embedded default font and for app-owned font buffers.
 const FontCache = struct {
     blob: ?*anyopaque = null,

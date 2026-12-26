@@ -1416,7 +1416,7 @@ test "Vulkan ABI values and queue-family layout match the C API" {
     try std.testing.expectEqual(@as(usize, 4), @offsetOf(VkPhysicalDeviceQueueFamilyProperties, "queueCount"));
     try std.testing.expectEqual(@as(usize, 8), @offsetOf(VkPhysicalDeviceQueueFamilyProperties, "timestampValidBits"));
     try std.testing.expectEqual(@as(usize, 12), @offsetOf(VkPhysicalDeviceQueueFamilyProperties, "minImageTransferGranularity"));
-    // VkPhysicalDeviceProperties: C offsetof probe (vulkan_core.h) —
+    // VkPhysicalDeviceProperties: C offsetof probe (vulkan_core.h) -
     // sizeof=824, limits@296, timestampPeriod = limits+424 = 720.
     try std.testing.expectEqual(@as(usize, 824), @sizeOf(VkPhysicalDeviceProperties));
     try std.testing.expectEqual(@as(usize, 296), @offsetOf(VkPhysicalDeviceProperties, "limits"));

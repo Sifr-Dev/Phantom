@@ -132,7 +132,7 @@ produces a deterministic software frame on the same machine and font.
 `tests/golden/hello.sha256`. The committed golden was re-recorded against the
 current render at this compositor's 944×1026 size and the gate reports
 `SNAP_OK` (verified locally on the Ryzen 7 7435HS host, including after the
-SSBO mega-shader change — the software rasterizer path is unchanged); it is a
+SSBO mega-shader change - the software rasterizer path is unchanged); it is a
 local gate, not a headless CI step. If you change the font, rasterizer or
 theme defaults, regenerate it with `snapdiff write`, inspect the frame, and
 record the intentional visual change before committing.

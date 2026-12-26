@@ -3,7 +3,7 @@
 Phantom is compared with GTK4 and Qt6 on one scene, one host, one measurement
 definition. The table below is the current result set (re-measured for the
 Turn 7 SSBO/ring pass; raw JSON in `docs/bench/labels.json`). One environment
-caveat changes what the Phantom row means on this host — read it before
+caveat changes what the Phantom row means on this host - read it before
 quoting any number: under weston's headless backend the NVIDIA ICD reports
 no present support on any queue family, so the harness measures Phantom's
 Vulkan→`wl_shm` fallback. True-WSI numbers follow separately.
@@ -70,7 +70,7 @@ pure-CPU row, as expected.
 - **CPU per frame (fallback row).** Phantom is 10.89 ms, GTK4 is 29.10 ms and
   Qt6 is 5.39 ms. Phantom is about twice Qt6 and about a third of GTK4 on
   this path. Phase timing (`PHANTOM_FRAME_TIMING=1`, labels): build 0.40 ms,
-  layout 0.03 ms, encode 0.29 ms — the remaining fallback cost is the
+  layout 0.03 ms, encode 0.29 ms - the remaining fallback cost is the
   2.9 MB/frame GPU→shm readback copy (bpftrace: 943 MB over 330 frames from
   `Runtime.present`) plus compositor-paced waits, which WSI does not pay.
 - **Memory.** Phantom's Vulkan path peaks at 215.6 MB, GTK4 at 383.0 MB, Qt6
@@ -91,7 +91,7 @@ pure-CPU row, as expected.
 
 Under weston's headless backend this NVIDIA ICD reports present support 0 on
 every queue family (verified with a C probe; 1 under the desktop compositor),
-so the harness above cannot measure WSI here — reproduced identically on the
+so the harness above cannot measure WSI here - reproduced identically on the
 pre-pass baseline. Measured instead under a nested wayland-backend weston
 (same labels scene/protocol, 3 runs, medians of the run values):
 
@@ -104,7 +104,7 @@ pre-pass baseline. Measured instead under a nested wayland-backend weston
 Frame p50 there is ~1.4 ms because MAILBOX presenting is unthrottled in the
 nested compositor, so frame intervals are **not** comparable with the vsync
 rows above; CPU/frame (getrusage) is. On that basis Phantom WSI at
-~0.72 ms CPU/frame beats Qt6's 5.39 ms headless-harness CPU on this host —
+~0.72 ms CPU/frame beats Qt6's 5.39 ms headless-harness CPU on this host -
 claimed only with both environments labeled exactly as here.
 
 ## Reproduce

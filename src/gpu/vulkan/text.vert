@@ -1,7 +1,7 @@
 #version 450
 
 // Flat instanced mega-shader vertex stage: one Primitive per instance in a
-// storage buffer (std430, 96 bytes: rect, uv, color, aux1, aux2, clip — all
+// storage buffer (std430, 96 bytes: rect, uv, color, aux1, aux2, clip - all
 // vec4). Quad corners are generated here from gl_VertexIndex (0..6) so the
 // CPU uploads one primitive per quad instead of six 64-byte vertices
 // (384 bytes/quad). The whole frame is a single draw:

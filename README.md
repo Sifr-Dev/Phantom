@@ -262,7 +262,7 @@ True WSI was measured separately under a nested wayland-backend weston (same
 labels scene and protocol, three runs, medians): **CPU 0.72 ms/frame, GPU
 timestamp p50 45.8 µs** (timestampPeriod 1.0 ns; fallback-path GPU p50 is
 277 µs). Frame intervals there (~1.4 ms p50) are unthrottled mailbox pacing,
-so only CPU/frame is compared against Qt6's 5.39 ms headless-harness CPU —
+so only CPU/frame is compared against Qt6's 5.39 ms headless-harness CPU -
 with both environments labeled, Phantom's WSI CPU cost beats Qt6's on this
 host. Peak RSS is dominated by the NVIDIA driver's per-client floor
 (215.6 MB with Vulkan, 10.1 MB without); fallback GPU timestamps and

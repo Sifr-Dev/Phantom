@@ -830,7 +830,7 @@ pub const GpuText = struct {
     }
 
     /// Queue an atlas upload to be recorded at the start of the next
-    /// frame's command buffer (before the render pass) — no separate
+    /// frame's command buffer (before the render pass) - no separate
     /// submitAndWait stall. Only rows [y0, y1) are copied (dirty region);
     /// y1 <= y0 means the full atlas. The rows are staged into the next
     /// ring slot's persistent staging buffer after that slot's fence is
