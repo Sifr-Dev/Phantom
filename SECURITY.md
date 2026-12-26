@@ -3,7 +3,7 @@
 ## Reporting a vulnerability
 
 Please report suspected vulnerabilities privately by email to
-**Mohamedabdullahsalahi@gmail.com**. Do not open a public issue for a
+**mohamed@salahi.dev**. Do not open a public issue for a
 suspected vulnerability.
 
 Include, as far as you can:

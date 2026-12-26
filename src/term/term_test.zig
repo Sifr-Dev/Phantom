@@ -133,9 +133,9 @@ test "OSC title and 7501 parsed" {
     var g = try grid_mod.Grid.init(std.testing.allocator, 5, 2);
     defer g.deinit();
     var p = vt.Parser{};
-    try feed(&g, &p, "\x1b]2;my title\x07\x1b]7501;agent=claude\x1b\\");
+    try feed(&g, &p, "\x1b]2;my title\x07\x1b]7501;agent=busy\x1b\\");
     try std.testing.expectEqualStrings("my title", vt.Parser.last_title[0..vt.Parser.last_title_len]);
-    try std.testing.expectEqualStrings("agent=claude", vt.Parser.last_osc_7501[0..vt.Parser.last_osc_7501_len]);
+    try std.testing.expectEqualStrings("agent=busy", vt.Parser.last_osc_7501[0..vt.Parser.last_osc_7501_len]);
     std.debug.print("VT_OSC_OK\n", .{});
 }
 

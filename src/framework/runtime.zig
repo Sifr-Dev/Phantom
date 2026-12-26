@@ -1032,7 +1032,7 @@ pub const Runtime = struct {
         // Seed the field with the surface's current text-input-v3 state. The
         // IME `enter` may have arrived before this field was declared (on the
         // first frame, or when an app creates the field later); without this
-        // handoff the field would never send `enable` and the initial
+        // pass the field would never send `enable` and the initial
         // composition would be dropped.
         if (field.ime_surface != self.ime_surface_focused)
             field.handleIme(if (self.ime_surface_focused) .enter else .leave);

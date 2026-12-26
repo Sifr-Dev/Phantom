@@ -43,7 +43,7 @@ Phantom إطار عمل وواجهة تشغيل للتطبيقات الأصلي�
 ولا غلاف C داخل البناء.
 
 Phantom قبل الإصدار 1.0. واجهة البرمجة وABI غير مستقرّين، والنواقص المذكورة في
-قسم «ما لا يفعله Phantom» حقيقية وليست تفاصيل هامشية.
+قسم «لمن هذا الإطار» حقيقية وليست تفاصيل هامشية.
 
 ## لمن هذا الإطار
 
@@ -282,8 +282,8 @@ GTK4 وأبطأ من Qt6. وكلفة الإطار على CPU نحو ضعف Qt6 �
 
 النسخة الإنجليزية هي المرجع عند أي اختلاف: [`README.md`](README.md).
 
-<p align="center"><picture><source media="(prefers-color-scheme: light)" srcset="assets/brand/lockup-horizontal-light.svg"><img src="assets/brand/lockup-horizontal-dark.svg" alt="Sifr" width="240"></picture><br><sub><a href="https://sifr.is-a.dev/p/phantom/">Phantom</a> · part of <a href="https://sifr.is-a.dev">Sifr</a> · <a href="assets/brand/README.md">Brand assets</a></sub></p>
+<p align="center"><picture><source media="(prefers-color-scheme: light)" srcset="assets/brand/lockup-horizontal-light.svg"><img src="assets/brand/lockup-horizontal-dark.svg" alt="Sifr" width="240"></picture><br><sub><a href="https://salahi.dev/work/phantom">Phantom</a> · part of <a href="https://salahi.dev">Sifr</a> · <a href="assets/brand/README.md">Brand assets</a></sub></p>
 
 ## الترخيص
 
-MIT. انظر `LICENSE`. حقوق النشر (c) 2026 Mohamed Salahy.
+MIT. انظر `LICENSE`. حقوق النشر (c) 2026 Mohamed Abdullah Salahi.

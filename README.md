@@ -28,7 +28,7 @@ the VT parser and terminal server, and the audio sink. There is no GTK, Qt,
 Electron, WebKit, generated protocol binding or C wrapper in the build.
 
 Phantom is pre-1.0 software. The API and ABI are not stable, and the gaps listed
-under [What it does not do](#what-it-does-not-do) are real.
+under [Who it is for](#who-it-is-for) are real.
 
 ## Who it is for
 
@@ -298,8 +298,8 @@ Check that the asset exists on the [Releases page](https://github.com/Sifr-Dev/P
 - [Security policy](SECURITY.md)
 - [Decision records](docs/decision-records/)
 
-<p align="center"><picture><source media="(prefers-color-scheme: light)" srcset="assets/brand/lockup-horizontal-light.svg"><img src="assets/brand/lockup-horizontal-dark.svg" alt="Sifr" width="240"></picture><br><sub><a href="https://sifr.is-a.dev/p/phantom/">Phantom</a> · part of <a href="https://sifr.is-a.dev">Sifr</a> · <a href="assets/brand/README.md">Brand assets</a></sub></p>
+<p align="center"><picture><source media="(prefers-color-scheme: light)" srcset="assets/brand/lockup-horizontal-light.svg"><img src="assets/brand/lockup-horizontal-dark.svg" alt="Sifr" width="240"></picture><br><sub><a href="https://salahi.dev/work/phantom">Phantom</a> · part of <a href="https://salahi.dev">Sifr</a> · <a href="assets/brand/README.md">Brand assets</a></sub></p>
 
 ## License
 
-MIT. See `LICENSE`. Copyright (c) 2026 Mohamed Salahi.
+MIT. See `LICENSE`. Copyright (c) 2026 Mohamed Abdullah Salahi.
